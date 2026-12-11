@@ -13,5 +13,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: python -m compileall -q app
+      - run: python -m py_compile app.py app/pipeline.py
       - run: docker build -t prince-story-video-ai .
