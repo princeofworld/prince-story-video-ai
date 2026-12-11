@@ -473,9 +473,10 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                     account_label = gr.Markdown()
                 with gr.Column(scale=0, min_width=58):
                     with gr.Accordion("⋮", open=False, elem_id="user-menu"):
+                        gr.Markdown("### Account & referrals")
+                        wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.", elem_id="credit-wallet")
+                        gr.Markdown("---")
                         logout_button = gr.Button("Logout", variant="secondary")
-            wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.", elem_id="credit-wallet")
-            gr.Markdown("### Account Credits")
             with gr.Column(visible=False) as admin_entry:
                 gr.Markdown("---")
                 gr.Markdown("## ADMIN DASHBOARD · RESTRICTED")
