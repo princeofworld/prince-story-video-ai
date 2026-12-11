@@ -155,22 +155,23 @@ def _image_from_freemodel(scene, output: Path):
     return output.is_file() and output.stat().st_size > 1000
 
 
-def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int):
+def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, use_image_providers: bool = True):
     """Render a genuine low-poly 3D scene with perspective, mesh geometry and lighting.
 
     This CPU software renderer deliberately avoids pretending that flat 2D cards are 3D.
     Optional image providers remain an enhancement; the local mesh renderer is the fallback.
     """
-    try:
-        if _image_from_gemini(scene, path):
-            return
-    except Exception:
-        pass
-    try:
-        if _image_from_freemodel(scene, path):
-            return
-    except Exception:
-        pass
+    if use_image_providers:
+        try:
+            if _image_from_gemini(scene, path):
+                return
+        except Exception:
+            pass
+        try:
+            if _image_from_freemodel(scene, path):
+                return
+        except Exception:
+            pass
 
     from PIL import Image, ImageDraw, ImageFilter
     import hashlib
@@ -331,9 +332,9 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int):
     image.save(path,format="PNG",optimize=True)
 
 
-def make_local_clip(scene, path: Path, seconds: float, width: int, height: int, index: int):
+def make_local_clip(scene, path: Path, seconds: float, width: int, height: int, index: int, force_local_mesh: bool = False):
     image_path = path.with_suffix(".png")
-    make_3d_scene_image(scene, image_path, width, height, index)
+    make_3d_scene_image(scene, image_path, width, height, index, use_image_providers=not force_local_mesh)
     try:
         frames = max(1, int(round(seconds * 24)))
         vf = (f"zoompan=z='min(zoom+0.0008,1.08)':"
@@ -426,7 +427,8 @@ def generate_video(job_id,story,style,ratio,duration,update):
                        scene_status={"index":i+1,"status":"generating"})
                 raw=folder/f"raw-{i+1:02d}.mp4"; normalized=folder/f"scene-{i+1:02d}.mp4"
                 if style=="3D":
-                    make_local_clip(scene,raw,seconds,width,height,i+1)
+                    # 3D mode always uses locally projected polygon meshes, independent of provider keys.
+                    make_local_clip(scene,raw,seconds,width,height,i+1,force_local_mesh=True)
                 else:
                     make_local_clip(scene,raw,seconds,width,height,i+1)
                 run(["ffmpeg","-y","-i",str(raw),"-t",str(seconds),"-vf",
