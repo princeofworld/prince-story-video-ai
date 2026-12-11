@@ -1,31 +1,16 @@
-"""Demo ad-reward progress. No ad network, cash value, or payout is enabled."""
-import os
+"""Demo ad-reward progress and a per-account completed-preview history; no cash payout."""
 import secrets
-import sqlite3
 import time
 from contextlib import closing
-from pathlib import Path
+from app.database import connect
 
 PREVIEW_SECONDS = 15
 COINS_PER_COMPLETED_PREVIEW = 1
 WITHDRAWAL_MILESTONE_COINS = 200
 
 
-def _db_path():
-    configured = os.getenv("AUTH_DB_PATH")
-    if configured:
-        path = Path(configured)
-    else:
-        data = Path("/data")
-        root = data if data.exists() and os.access(data, os.W_OK) else Path(__file__).resolve().parent.parent
-        path = root / "users.sqlite3"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
-
-
 def _connect():
-    db = sqlite3.connect(_db_path(), timeout=20, isolation_level=None)
-    db.execute("PRAGMA busy_timeout=20000")
+    db = connect(timeout=20, isolation_level=None)
     db.executescript("""
     CREATE TABLE IF NOT EXISTS ad_reward_wallets (
       email TEXT PRIMARY KEY, coins INTEGER NOT NULL DEFAULT 0
@@ -51,6 +36,17 @@ def reward_summary(email):
         return int(row[0]) if row else 0
 
 
+def reward_history(email, limit=20):
+    email = (email or "").strip().lower()
+    if not email:
+        return []
+    with closing(_connect()) as db:
+        return db.execute(
+            "SELECT coins,reason,created_at FROM ad_reward_ledger WHERE email=? ORDER BY created_at DESC LIMIT ?",
+            (email, max(1, min(int(limit), 100))),
+        ).fetchall()
+
+
 def start_preview(email):
     email = (email or "").strip().lower()
     if not email:
@@ -59,10 +55,8 @@ def start_preview(email):
     with closing(_connect()) as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT OR IGNORE INTO ad_reward_wallets(email,coins) VALUES(?,0)", (email,))
-        db.execute(
-            "INSERT INTO ad_reward_sessions(session_id,email,started_at,claimed) VALUES(?,?,?,0)",
-            (session_id, email, time.time()),
-        )
+        db.execute("INSERT INTO ad_reward_sessions(session_id,email,started_at,claimed) VALUES(?,?,?,0)",
+                   (session_id, email, time.time()))
         db.commit()
     return session_id
 
@@ -70,24 +64,19 @@ def start_preview(email):
 def preview_seconds_left(email, session_id):
     email = (email or "").strip().lower()
     with closing(_connect()) as db:
-        row = db.execute(
-            "SELECT started_at,claimed FROM ad_reward_sessions WHERE session_id=? AND email=?",
-            (session_id or "", email),
-        ).fetchone()
+        row = db.execute("SELECT started_at,claimed FROM ad_reward_sessions WHERE session_id=? AND email=?",
+                         (session_id or "", email)).fetchone()
     if not row or row[1]:
         return None
     return max(0, PREVIEW_SECONDS - int(time.time() - row[0]))
 
 
 def claim_completed_preview(email, session_id):
-    """Award one demo coin only after the server-measured preview duration."""
     email = (email or "").strip().lower()
     with closing(_connect()) as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute(
-            "SELECT started_at,claimed FROM ad_reward_sessions WHERE session_id=? AND email=?",
-            (session_id or "", email),
-        ).fetchone()
+        row = db.execute("SELECT started_at,claimed FROM ad_reward_sessions WHERE session_id=? AND email=?",
+                         (session_id or "", email)).fetchone()
         if not row:
             db.rollback()
             raise ValueError("Ad preview session expired. Start a new preview.")
@@ -99,11 +88,8 @@ def claim_completed_preview(email, session_id):
             db.rollback()
             raise ValueError("Please complete the full preview before claiming the demo coin.")
         db.execute("UPDATE ad_reward_sessions SET claimed=1 WHERE session_id=?", (session_id,))
-        db.execute("UPDATE ad_reward_wallets SET coins=coins+? WHERE email=?",
-                   (COINS_PER_COMPLETED_PREVIEW, email))
-        db.execute(
-            "INSERT INTO ad_reward_ledger(id,email,coins,reason) VALUES(?,?,?,?)",
-            (session_id, email, COINS_PER_COMPLETED_PREVIEW, "completed_demo_preview"),
-        )
+        db.execute("UPDATE ad_reward_wallets SET coins=coins+? WHERE email=?", (COINS_PER_COMPLETED_PREVIEW, email))
+        db.execute("INSERT INTO ad_reward_ledger(id,email,coins,reason) VALUES(?,?,?,?)",
+                   (session_id, email, COINS_PER_COMPLETED_PREVIEW, "completed_demo_preview"))
         db.commit()
     return reward_summary(email)
