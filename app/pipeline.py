@@ -156,7 +156,11 @@ def _image_from_freemodel(scene, output: Path):
 
 
 def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int):
-    """Create a true image frame locally with shaded depth; never a text-prompt card."""
+    """Render a genuine low-poly 3D scene with perspective, mesh geometry and lighting.
+
+    This CPU software renderer deliberately avoids pretending that flat 2D cards are 3D.
+    Optional image providers remain an enhancement; the local mesh renderer is the fallback.
+    """
     try:
         if _image_from_gemini(scene, path):
             return
@@ -170,73 +174,161 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int):
 
     from PIL import Image, ImageDraw, ImageFilter
     import hashlib
-    seed = int(hashlib.sha256((scene.get("prompt", "") + str(index)).encode()).hexdigest()[:8], 16)
-    horizon = int(height * (0.58 + (seed % 9) / 100))
-    img = Image.new("RGB", (width, height), (16, 28, 52))
-    px = img.load()
+
+    prompt = str(scene.get("prompt", "")).lower()
+    seed = int(hashlib.sha256((prompt + str(index)).encode()).hexdigest()[:8], 16)
+    palette = [
+        ((34, 94, 112), (19, 42, 65), (226, 166, 93)),
+        ((73, 111, 82), (24, 53, 58), (231, 185, 115)),
+        ((95, 89, 139), (31, 40, 76), (238, 177, 112)),
+    ][seed % 3]
+    image = Image.new("RGB", (width, height), palette[1])
+    pix = image.load()
     for y in range(height):
         t = y / max(1, height - 1)
-        if t < horizon / height:
-            c = (int(20 + 30*t), int(42 + 54*t), int(82 + 80*t))
-        else:
-            c = (int(19 - 7*t), int(46 - 12*t), int(48 - 10*t))
+        c = tuple(int(a * (1-t) + b*t) for a, b in zip((18, 30, 57), (104, 139, 155)))
         for x in range(width):
-            px[x, y] = c
-    d = ImageDraw.Draw(img, "RGBA")
-    # Atmospheric sun and distant layered mountain geometry.
-    sx = int(width * (0.68 if seed & 1 else 0.30))
-    sy = int(height * 0.24)
-    for r, alpha in [(int(height*.18), 18), (int(height*.12), 28), (int(height*.07), 50)]:
-        d.ellipse((sx-r, sy-r, sx+r, sy+r), fill=(255, 190, 116, alpha))
-    d.ellipse((sx-height*.045, sy-height*.045, sx+height*.045, sy+height*.045), fill=(255, 218, 160, 245))
-    d.polygon([(0,horizon),(int(width*.18),int(height*.31)),(int(width*.36),horizon),
-               (int(width*.60),int(height*.34)),(int(width*.82),horizon),(width,int(height*.38)),(width,height),(0,height)],
-              fill=(42, 65, 91, 255))
-    d.polygon([(0,int(height*.72)),(int(width*.23),int(height*.43)),(int(width*.48),int(height*.73)),
-               (int(width*.74),int(height*.46)),(width,int(height*.70)),(width,height),(0,height)],
-              fill=(24, 48, 61, 255))
-    # Perspective ground plane with converging geometry and soft shadows.
-    d.polygon([(int(width*.40),horizon),(int(width*.60),horizon),(width,height),(0,height)],
-              fill=(30, 68, 61, 255))
-    for k in range(9):
-        yy = horizon + int((height-horizon) * (k+1)/10)
-        d.line((0, yy, width, yy), fill=(135, 175, 155, max(18, 65-k*5)), width=max(1, width//900))
-    for k in range(12):
-        xx = int(width*k/11)
-        d.line((width*.5, horizon, xx, height), fill=(150, 190, 164, 50), width=max(1,width//1000))
-    prompt = scene.get("prompt", "").lower()
-    # A scene-specific 3D focal object: buildings, trees, or a character-like figure.
-    if any(w in prompt for w in ("city","building","kingdom","house","temple","village","castle")):
-        bx, by = int(width*.52), int(height*.53)
-        bw, bh = int(width*.22), int(height*.25)
-        d.polygon([(bx,by),(bx+bw,by-int(bh*.12)),(bx+bw,by+bh),(bx,by+bh)], fill=(77,111,139,255))
-        d.polygon([(bx,by),(bx+int(bw*.20),by-int(bh*.34)),(bx+bw+int(bw*.2),by-int(bh*.46)),(bx+bw,by-int(bh*.12))], fill=(145,170,183,255))
-        d.polygon([(bx+bw,by-int(bh*.12)),(bx+bw+int(bw*.2),by-int(bh*.46)),(bx+bw+int(bw*.2),by+int(bh*.55)),(bx+bw,by+bh)], fill=(43,75,103,255))
-        for j in range(3):
-            for i in range(3):
-                wx=bx+int(bw*(.16+i*.28)); wy=by+int(bh*(.14+j*.25))
-                d.rounded_rectangle((wx,wy,wx+int(bw*.12),wy+int(bh*.14)),radius=4,fill=(255,211,135,230))
-    elif any(w in prompt for w in ("forest","tree","garden","jungle","plant")):
-        for j in range(7):
-            tx=int(width*(.12+j*.13)); ty=int(height*(.55+(seed%5)*.012))
-            d.ellipse((tx-int(width*.055),ty-int(height*.17),tx+int(width*.055),ty+int(height*.015)),fill=(35,105,76,255))
-            d.ellipse((tx-int(width*.036),ty-int(height*.14),tx+int(width*.036),ty-int(height*.01)),fill=(75,150,95,210))
-            d.polygon([(tx-int(width*.012),ty),(tx+int(width*.012),ty),(tx+int(width*.018),height),(tx-int(width*.018),height)],fill=(78,57,43,255))
+            pix[x, y] = c
+    draw = ImageDraw.Draw(image, "RGB")
+
+    vertices = []
+    faces = []
+
+    def mesh(points, polygons, color, material="matte"):
+        base = len(vertices)
+        vertices.extend(points)
+        for poly in polygons:
+            for j in range(1, len(poly)-1):
+                faces.append((tuple(base+k for k in (poly[0], poly[j], poly[j+1])), color, material))
+
+    def cube(cx, cy, cz, sx, sy, sz, color):
+        x0,x1=cx-sx/2,cx+sx/2; y0,y1=cy-sy/2,cy+sy/2; z0,z1=cz-sz/2,cz+sz/2
+        p=[(x0,y0,z0),(x1,y0,z0),(x1,y1,z0),(x0,y1,z0),
+           (x0,y0,z1),(x1,y0,z1),(x1,y1,z1),(x0,y1,z1)]
+        mesh(p,[(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],color)
+
+    def sphere(cx,cy,cz,rx,ry,rz,color,segments=14,rings=9):
+        p=[]
+        for j in range(rings+1):
+            lat=-math.pi/2+math.pi*j/rings
+            for i in range(segments):
+                lon=2*math.pi*i/segments
+                p.append((cx+rx*math.cos(lat)*math.cos(lon),
+                          cy+ry*math.cos(lat)*math.sin(lon),
+                          cz+rz*math.sin(lat)))
+        f=[]
+        for j in range(rings):
+            for i in range(segments):
+                a=j*segments+i; b=j*segments+(i+1)%segments
+                c=(j+1)*segments+(i+1)%segments; d=(j+1)*segments+i
+                f.append((a,b,c,d))
+        mesh(p,f,color)
+
+    def cylinder(cx,cy,z0,z1,r,color,segments=12,top_radius=None):
+        rt=r if top_radius is None else top_radius
+        p=[]
+        for z,rad in ((z0,r),(z1,rt)):
+            for i in range(segments):
+                a=2*math.pi*i/segments
+                p.append((cx+rad*math.cos(a),cy+rad*math.sin(a),z))
+        f=[tuple(range(segments-1,-1,-1)),tuple(range(segments,2*segments))]
+        for i in range(segments):
+            f.append((i,(i+1)%segments,(i+1)%segments+segments,i+segments))
+        mesh(p,f,color)
+
+    # Ground, distant rock forms and a lit sky object establish real perspective depth.
+    cube(0,2,-0.18,18,22,.35,(39,76,75))
+    for j in range(5):
+        x=-7+j*3.4
+        sphere(x,5+(j%2),1.1,2.5,1.3,2.0,(55+j*3,83+j*2,105+j*2),12,7)
+    sphere(-4,5,7,.85,.25,.85,(250,197,127),18,10)
+
+    is_forest=any(w in prompt for w in ("forest","tree","garden","jungle","plant"))
+    is_building=any(w in prompt for w in ("city","building","kingdom","house","temple","village","castle","palace"))
+    if is_building:
+        # Main building: separate wall, side wall, roof and entrance meshes.
+        cube(1.1,1.8,1.45,3.1,2.8,2.9,(174,139,103))
+        cube(2.72,1.8,1.45,.18,2.8,2.9,(112,91,78))
+        mesh([(-.65,.35,2.85),(1.1,.35,4.15),(2.85,.35,2.85),
+              (-.65,3.25,2.85),(1.1,3.25,4.15),(2.85,3.25,2.85)],
+             [(0,1,2),(3,5,4),(0,3,4,1),(1,4,5,2)],(102,63,65))
+        cube(1.1,.34,.75,.72,.08,1.5,(62,48,51))
+        for xx in (-.05,.9,1.85):
+            for zz in (1.2,2.15):
+                cube(xx,.25,zz,.36,.08,.48,(245,195,112))
+        for xx in (-4.8,4.5):
+            cube(xx,2,.8,1.3,1.4,1.6,(124,111,103))
+            mesh([(xx-.8,1.1,1.6),(xx,1.1,2.5),(xx+.8,1.1,1.6)],[(0,1,2)],(83,65,70))
+    elif is_forest:
+        for j in range(9):
+            x=-6+j*1.5
+            cylinder(x,1.2,0,1.8,.16,(91,64,44))
+            sphere(x,1.2,2.5, .9,.8,1.15,(45,112+(j%3)*8,76),12,8)
+            sphere(x-.25,.9,2.7,.55,.5,.72,(69,145,91),12,7)
     else:
-        cx, cy = int(width*.52), int(height*.54)
-        # Stylized volumetric explorer with cast shadow and rim-lit head/body.
-        d.ellipse((cx-int(width*.07),int(height*.76),cx+int(width*.12),int(height*.81)),fill=(0,0,0,85))
-        d.polygon([(cx-int(width*.055),cy+int(height*.12)),(cx+int(width*.045),cy+int(height*.12)),
-                   (cx+int(width*.075),int(height*.77)),(cx-int(width*.09),int(height*.77))],fill=(43,75,126,255))
-        d.ellipse((cx-int(width*.045),cy-int(height*.08),cx+int(width*.045),cy+int(height*.02)),fill=(190,139,105,255))
-        d.ellipse((cx-int(width*.052),cy-int(height*.09),cx+int(width*.052),cy-int(height*.035)),fill=(42,35,33,255))
-        d.line((cx-int(width*.05),cy+int(height*.2),cx-int(width*.13),cy+int(height*.39)),fill=(190,139,105,255),width=max(8,width//65))
-        d.line((cx+int(width*.05),cy+int(height*.2),cx+int(width*.13),cy+int(height*.37)),fill=(190,139,105,255),width=max(8,width//65))
-    # Foreground depth, edge highlights and cinematic vignette.
-    d.polygon([(0,height),(0,int(height*.84)),(int(width*.18),int(height*.79)),(int(width*.34),height)],fill=(13,31,38,190))
-    d.polygon([(width,height),(width,int(height*.82)),(int(width*.78),int(height*.80)),(int(width*.65),height)],fill=(11,27,36,190))
-    img = img.filter(ImageFilter.GaussianBlur(0.25))
-    img.save(path, format="PNG", optimize=True)
+        # A fully volumetric character: torso, head, hair, arms and legs.
+        cube(0,.9,1.45,1.05,.72,1.35,(48,91,153))
+        sphere(0,.65,2.45,.47,.43,.49,(190,139,104),16,10)
+        sphere(0,.62,2.77,.49,.45,.2,(45,38,36),16,7)
+        cylinder(-.31,.9,.12,1.0,.17,(48,61,94),10)
+        cylinder(.31,.9,.12,1.0,.17,(48,61,94),10)
+        cylinder(-.69,.85,1.05,2.0,.13,(190,139,104),10)
+        cylinder(.69,.85,1.05,2.0,.13,(190,139,104),10)
+        # A nearby 3D prop gives the scene a second depth layer.
+        sphere(2.25,1.2,.55,.42,.42,.42,(225,164,78),14,9)
+
+    # Additional foreground props and a visible ground plane.
+    for j in range(7):
+        x=-6+j*2
+        sphere(x,-1.8,.18,.38,.32,.2,(66,105,83),10,6)
+
+    # Camera at (0,-12,6), looking toward the scene centre.
+    cam=(0.0,-12.0,6.0)
+    target=(0.0,1.0,1.4)
+    def norm(v):
+        q=math.sqrt(sum(t*t for t in v)) or 1
+        return tuple(t/q for t in v)
+    def sub(a,b): return tuple(x-y for x,y in zip(a,b))
+    def dot(a,b): return sum(x*y for x,y in zip(a,b))
+    forward=norm(sub(target,cam))
+    right=norm((forward[1],-forward[0],0))
+    up=norm((right[1]*forward[2]-right[2]*forward[1],
+             right[2]*forward[0]-right[0]*forward[2],
+             right[0]*forward[1]-right[1]*forward[0]))
+    focal=height*0.92
+    projected=[]
+    for v in vertices:
+        rel=sub(v,cam); z=dot(rel,forward)
+        if z<=.1: projected.append(None); continue
+        px=width/2+focal*dot(rel,right)/z
+        py=height*.58-focal*dot(rel,up)/z
+        projected.append((px,py,z))
+
+    light=norm((-0.45,-0.65,0.9))
+    rendered=[]
+    for ids,color,material in faces:
+        pts=[projected[k] for k in ids]
+        if any(p is None for p in pts): continue
+        depth=sum(p[2] for p in pts)/3
+        a,b,c=[vertices[k] for k in ids]
+        ab=sub(b,a); ac=sub(c,a)
+        normal=norm((ab[1]*ac[2]-ab[2]*ac[1],
+                     ab[2]*ac[0]-ab[0]*ac[2],
+                     ab[0]*ac[1]-ab[1]*ac[0]))
+        intensity=max(.22,min(1.0,.38+.68*abs(dot(normal,light))))
+        shade=1.12 if material=="matte" else 1.0
+        rgb=tuple(max(0,min(255,int(ch*intensity*shade))) for ch in color)
+        rendered.append((depth,[(p[0],p[1]) for p in pts],rgb))
+    for _,points,color in sorted(rendered,key=lambda item:item[0],reverse=True):
+        draw.polygon(points,fill=color)
+
+    # Atmospheric bloom and a subtle vignette retain the cinematic look.
+    glow=Image.new("RGBA",(width,height),(0,0,0,0))
+    gd=ImageDraw.Draw(glow)
+    gd.ellipse((width*.62,-height*.12,width*1.02,height*.34),fill=(255,194,128,42))
+    glow=glow.filter(ImageFilter.GaussianBlur(max(8,width//45)))
+    image=Image.alpha_composite(image.convert("RGBA"),glow).convert("RGB")
+    image.save(path,format="PNG",optimize=True)
 
 
 def make_local_clip(scene, path: Path, seconds: float, width: int, height: int, index: int):
