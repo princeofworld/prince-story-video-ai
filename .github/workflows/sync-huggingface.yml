@@ -14,7 +14,7 @@ jobs:
           fetch-depth: 0
       - name: Validate Gradio app
         run: |
-          python -m py_compile app.py app/pipeline.py
+          python -m py_compile app.py app/__init__.py app/pipeline.py
           test -f requirements.txt
           test -f packages.txt
       - name: Push main to Hugging Face
@@ -27,6 +27,5 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add huggingface "https://huggingface.co/spaces/PrinceCreateAI/prince-story-video-ai"
-          AUTH="$(printf '__token__:%s' "$HF_TOKEN" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push --force huggingface HEAD:main
+          git remote add huggingface "https://__token__:${HF_TOKEN}@huggingface.co/spaces/PrinceCreateAI/prince-story-video-ai"
+          git push --force huggingface HEAD:main
