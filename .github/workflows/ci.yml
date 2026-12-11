@@ -41,9 +41,9 @@ jobs:
           )
           assert 6 <= len(scenes) <= 8
 
-          def no_network_tts(*args, **kwargs):
+          async def no_network_tts(*args, **kwargs):
               raise RuntimeError("CI forces offline eSpeak fallback")
-          pipeline.asyncio.run = no_network_tts
+          pipeline._edge_tts = no_network_tts
           job = "ci-smoke-" + uuid.uuid4().hex
           pipeline.generate_video(
               job,
