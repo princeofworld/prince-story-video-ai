@@ -65,6 +65,17 @@ jobs:
 
           async def no_network_tts(*args, **kwargs):
               raise RuntimeError("CI forces offline eSpeak fallback")
+          # Verify the selected 3D mode creates a real image frame using the local mesh renderer.
+          from PIL import Image
+          import tempfile
+          with tempfile.TemporaryDirectory() as render_dir:
+              frame = Path(render_dir) / "mesh-scene.png"
+              pipeline.make_3d_scene_image({"prompt": "A character explores an ancient castle in a forest"}, frame, 640, 360, 1)
+              assert frame.is_file() and frame.stat().st_size > 5000
+              with Image.open(frame) as rendered:
+                  assert rendered.size == (640, 360)
+                  assert len(rendered.convert("RGB").getcolors(640 * 360) or []) > 100
+
           pipeline._edge_tts = no_network_tts
           job = "ci-smoke-" + uuid.uuid4().hex
           pipeline.generate_video(
