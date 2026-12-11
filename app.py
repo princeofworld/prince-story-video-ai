@@ -15,10 +15,7 @@ def _zerogpu_startup_compatibility_probe():
 from app.pipeline import WORK, generate_video
 from app.auth import create_account, login
 from app.wallet import register_new_user, reserve_video, refund_video, wallet_summary, referral_count
-from app.ad_rewards import (
-    start_preview, preview_seconds_left, claim_completed_preview, reward_summary,
-    PREVIEW_SECONDS, WITHDRAWAL_MILESTONE_COINS, reward_history,
-)
+from app.ad_rewards import WITHDRAWAL_MILESTONE_COINS, milestone_status
 from app.admin_wallet import (
     overview as admin_wallet_overview, adjust_credits as admin_adjust_credits,
     log_ad_revenue as admin_log_ad_revenue,
@@ -221,12 +218,12 @@ CSS="""
 #developer-footer .contact-row{display:flex;justify-content:center;align-items:center;gap:10px 22px;flex-wrap:wrap;font-size:14px}
 #developer-footer a{color:#8fc5ff;text-decoration:none}
 #developer-footer a:hover{text-decoration:underline}
-.reward-card{background:#101b2c;border:1px solid #2b405d;border-radius:14px;padding:16px;margin:8px 0 14px}
-.reward-top{display:flex;align-items:center;justify-content:space-between;color:#dceaff}
-.reward-top strong{font-size:28px;color:#8fc5ff}
-.reward-track{height:10px;background:#26364d;border-radius:20px;overflow:hidden;margin:12px 0}
-.reward-fill{height:100%;background:linear-gradient(90deg,#548cff,#55d6b2);border-radius:20px}
-.reward-note{font-size:13px;color:#ffcf8a;line-height:1.5}
+.ad-rewards-card{background:#101b2c;border:1px solid #2b405d;border-radius:12px;padding:13px 15px;margin:8px 0 14px}
+.ad-rewards-heading{font-size:16px;font-weight:700;color:#e4efff;margin-bottom:10px}
+.ad-rewards-slot{min-height:68px;display:grid;place-items:center;border:1px dashed #405572;border-radius:9px;padding:10px;overflow:hidden}
+.ad-slot-placeholder{display:flex;flex-direction:column;gap:4px;text-align:center;color:#b7c7dd;font-size:13px}
+.ad-slot-placeholder strong{color:#e4efff;font-size:14px}
+.ad-rewards-note{font-size:12px;color:#91a4bf;margin:9px 0 0;line-height:1.45}
 @media(max-width:600px){#hero{padding:16px 4px 12px}#hero .brand-mark{width:min(220px,68vw)}#developer-footer{padding:18px 8px 24px}#developer-footer .contact-row{flex-direction:column;gap:8px}}
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
@@ -242,66 +239,37 @@ def wallet_dashboard(email):
         return "Wallet: login required."
     balance, code = wallet_summary(email)
     invited = referral_count(email)
-    return (f"### Your personal demo-credit wallet\n**Balance:** {balance} credits\n\n"
+    return (f"### Your account credit wallet\n**Balance:** {balance} credits\n\n"
             f"**Your referral code:** {code}\n\n"
             f"**Successful referrals:** {invited} · Each eligible referral adds 20 credits.\n\n"
             "Daily allowance: 1 free video. Further videos cost 20 credits; failed renders are refunded.\n\n"
-            "**Important:** Credits are in-app promotional points only. They are not rupees, cannot currently be withdrawn, and no UPI payout is enabled.")
+            "**Important:** Credits are promotional in-app points, not cash. No cash withdrawal or UPI payout is enabled.")
 
 def ad_rewards_panel(email):
-    if not email:
-        return "<div class='reward-card'><b>Login to view your personal Ad Rewards history.</b></div>"
-    coins = reward_summary(email)
-    progress = min(100, int(coins * 100 / WITHDRAWAL_MILESTONE_COINS))
-    milestone = milestone_status(email)
-    history = reward_history(email)
-    rows = "".join(
-        "<tr><td>" + html.escape(str(row[2])) + "</td><td>" +
-        html.escape(str(row[1]).replace("_", " ").title()) + "</td><td>+" +
-        html.escape(str(row[0])) + "</td></tr>" for row in history
-    ) or "<tr><td colspan='3'>No completed ad-preview records yet.</td></tr>"
+    # Only operator-configured partner markup is rendered here. Keep this value
+    # server-side in environment configuration; never accept ad scripts from users.
+    configured_slot = (
+        os.getenv("PRINCE_AD_SLOT_HTML", "") or os.getenv("AD_SLOT_HTML", "")
+    ).strip()
+    if configured_slot:
+        slot_content = configured_slot
+    else:
+        slot_content = (
+            "<div class='ad-slot-placeholder'>"
+            "<strong>Partner placement slot</strong>"
+            "<span>Ready for an approved ad tag or partner integration.</span>"
+            "</div>"
+        )
     return (
-        "<div class='reward-card'>"
-        f"<div class='reward-top'><span>Personal demo ad-reward coins</span><strong>{coins}</strong></div>"
-        f"<div class='reward-track'><div class='reward-fill' style='width:{progress}%'></div></div>"
-        f"<p><b>{coins} / {WITHDRAWAL_MILESTONE_COINS} demo coins</b> toward the ₹200 milestone ({progress}% progress).</p>"
-        f"<p class='reward-note'><b>Milestone status:</b> {html.escape(milestone)}. Demo coins are not rupees and have no cash value.</p>"
-        "<h4>Completed ad-preview history</h4><div style='overflow-x:auto'><table style='width:100%;text-align:left'><thead><tr><th>Date (UTC)</th><th>Event</th><th>Coins</th></tr></thead><tbody>"
-        + rows + "</tbody></table></div>"
-        "<p class='reward-note'>No daily cap is imposed on the preview button in this UI. These are demo previews, not verified third-party ad impressions. No real-money or UPI payout is enabled.</p>"
-        "<p class='reward-note'><b>Community reward plan:</b> early users are prioritized during the launch phase. Once traffic grows, the proposed plan is to reserve 50% of reported ad revenue for platform scaling. This is a future operating policy, not a cash promise or current payout program.</p></div>"
+        "<section class='ad-rewards-card'>"
+        "<div class='ad-rewards-heading'>Ad Slot &amp; Rewards</div>"
+        "<div class='ad-rewards-slot'>" + slot_content + "</div>"
+        "<p class='ad-rewards-note'>Your account credits and referral balance are shown above. "
+        "Partner campaigns can be connected through the server-side "
+        "<code>PRINCE_AD_SLOT_HTML</code> environment setting.</p>"
+        "</section>"
     )
 
-def begin_ad_preview(auth_token, request: gr.Request):
-    email = session_email(auth_token, request)
-    if not email:
-        return None, "Login required for personal Ad Rewards.", gr.update(interactive=False), gr.update(active=False)
-    try:
-        session_id = start_preview(email)
-        return session_id, f"Demo ad preview started. Keep this tab open for {PREVIEW_SECONDS} seconds.", gr.update(interactive=False), gr.update(active=True)
-    except ValueError as exc:
-        return None, str(exc), gr.update(interactive=False), gr.update(active=False)
-
-def ad_preview_tick(session_id, auth_token, request: gr.Request):
-    email = session_email(auth_token, request)
-    if not email or not session_id:
-        return "Login and start a demo preview to begin.", gr.update(interactive=False), gr.update(active=False)
-    remaining = preview_seconds_left(email, session_id)
-    if remaining is None:
-        return "Preview session ended. Start another preview if you wish.", gr.update(interactive=False), gr.update(active=False)
-    if remaining <= 0:
-        return "Preview complete. You can now claim 1 demo coin.", gr.update(interactive=True), gr.update(active=False)
-    return f"Demo preview in progress · {remaining}s remaining. Reward unlocks only after completion.", gr.update(interactive=False), gr.update(active=True)
-
-def claim_ad_preview(session_id, auth_token, request: gr.Request):
-    email = session_email(auth_token, request)
-    if not email:
-        raise gr.Error("Please login before claiming a personal reward.")
-    try:
-        coins = claim_completed_preview(email, session_id)
-        return f"Added 1 demo coin. Personal balance: {coins}. No cash value or payout.", ad_rewards_panel(email), gr.update(interactive=False), gr.update(active=False), None
-    except ValueError as exc:
-        return str(exc), ad_rewards_panel(email), gr.update(interactive=False), gr.update(active=False), session_id
 
 def _is_configured_admin(email):
     expected = os.getenv("PRINCE_ADMIN_EMAIL", "").strip().lower()
@@ -480,7 +448,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
             account_label = gr.Markdown()
             logout_button = gr.Button("Logout", variant="secondary")
             wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.")
-            gr.Markdown("### Personal ₹200-equivalent demo milestone & rewards")
+            gr.Markdown("### Account Credits")
             with gr.Column(visible=False) as admin_entry:
                 gr.Markdown("---")
                 gr.Markdown("## ADMIN DASHBOARD · RESTRICTED")
@@ -515,14 +483,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 admin_milestone_status = gr.Markdown()
                 admin_refresh_button = gr.Button("Refresh admin dashboard")
                 admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
-            with gr.Accordion("My Personal Demo Credits & Milestone", open=True):
-                ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None))
-                gr.Markdown("**Demo-only:** complete a 15-second preview to record one demo coin. No daily preview cap is shown in this UI. These are not verified ad impressions or cash. Early users are prioritized in the launch plan; after traffic grows, the proposed plan reserves 50% of reported ad revenue for platform scaling. No UPI details or real payouts are collected.")
-                ad_session = gr.State(value=None)
-                ad_status = gr.Markdown("No preview started.")
-                ad_start = gr.Button("▶ Start demo ad preview", variant="secondary")
-                ad_claim = gr.Button("Claim 1 demo coin", interactive=False, variant="primary")
-                ad_timer = gr.Timer(value=1, active=False)
+            ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None))
 
     with gr.Column(visible=False) as workspace_panel:
         gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
@@ -568,10 +529,6 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
         [admin_milestone_status, admin_wallet_view], queue=False)
     admin_refresh_button.click(admin_wallet_dashboard, [auth_token], [admin_wallet_view], queue=False)
     admin_lock_button.click(admin_lock, [auth_token], [admin_panel, admin_status], queue=False)
-    ad_start.click(begin_ad_preview, [auth_token], [ad_session, ad_status, ad_claim, ad_timer], queue=False)
-    ad_timer.tick(ad_preview_tick, [ad_session, auth_token], [ad_status, ad_claim, ad_timer], queue=False)
-    ad_claim.click(claim_ad_preview, [ad_session, auth_token],
-                   [ad_status, ad_wallet_panel, ad_claim, ad_timer, ad_session], queue=False)
     zerogpu_compatibility_button.click(_zerogpu_startup_compatibility_probe, inputs=[], outputs=[])
 
 if __name__ == "__main__":
