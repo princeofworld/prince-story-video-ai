@@ -41,6 +41,28 @@ jobs:
           )
           assert 6 <= len(scenes) <= 8
 
+          # Exercise FreeModel parsing and provider selection without a network call.
+          import io
+          import json
+          import os
+          from unittest.mock import patch
+          sample_scenes = [
+              {"prompt": f"Scene {i + 1}: a coherent cinematic shot", "narration": f"Scene {i + 1} narration"}
+              for i in range(6)
+          ]
+          free_response = {"choices": [{"message": {"content": json.dumps({"scenes": sample_scenes})}}]}
+          with patch.dict(os.environ, {"FREEMODEL_API_KEY": "ci-test-key"}):
+              with patch.object(pipeline, "urlopen", return_value=io.BytesIO(json.dumps(free_response).encode())) as mocked:
+                  free_scenes = pipeline._freemodel_scenes("A test story.", "Cinematic", 6)
+                  assert len(free_scenes) == 6
+                  request = mocked.call_args.args[0]
+                  assert request.full_url == "https://freemodel.in/v1/chat/completions"
+                  assert request.get_header("Authorization") == "Bearer ci-test-key"
+          with patch.object(pipeline, "_gemini_scenes", return_value=[]):
+              with patch.object(pipeline, "_freemodel_scenes", return_value=sample_scenes):
+                  selected = pipeline.split_story("A test story with enough words to storyboard.", "Cinematic")
+                  assert selected[0]["prompt"] == sample_scenes[0]["prompt"]
+
           async def no_network_tts(*args, **kwargs):
               raise RuntimeError("CI forces offline eSpeak fallback")
           pipeline._edge_tts = no_network_tts

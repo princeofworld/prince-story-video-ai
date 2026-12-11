@@ -14,7 +14,7 @@ pinned: false
 A free native Gradio Space that turns a story into a narrated, subtitled video of approximately 40 seconds with 6–8 scenes.
 
 ## Pipeline
-- Optional Gemini or OpenAI-compatible LLM creates the storyboard.
+- Gemini (`GEMINI_API_KEY`) creates the storyboard first; FreeModel (`FREEMODEL_API_KEY`) is the automatic second provider. If both are unavailable, local storyboard scenes are created without an API.
 - Optional text-to-video or image-to-video API can render scenes.
 - Missing, unavailable, or quota-limited AI services automatically fall back to zero-cost animated scene cards rendered by FFmpeg.
 - Narration uses Edge-TTS with local eSpeak NG fallback.

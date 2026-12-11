@@ -19,6 +19,36 @@ def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
+def _decode_scenes(raw: str):
+    """Parse a provider's JSON response into the shared scene schema."""
+    raw = str(raw or "").strip()
+    fence = chr(96) * 3
+    if raw.startswith(fence):
+        raw = re.sub(r"^\x60{3}(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"\s*\x60{3}$", "", raw)
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
+        if not match:
+            return []
+        try:
+            parsed = json.loads(match.group(0))
+        except ValueError:
+            return []
+    items = parsed.get("scenes", []) if isinstance(parsed, dict) else []
+    if not isinstance(items, list):
+        return []
+    clean = []
+    for item in items:
+        if isinstance(item, dict) and str(item.get("prompt", "")).strip():
+            clean.append({
+                "prompt": str(item.get("prompt", "")).strip()[:1200],
+                "narration": str(item.get("narration", "")).strip()[:700],
+            })
+    return clean
+
+
 def _gemini_scenes(story: str, style: str, count: int):
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -33,7 +63,7 @@ def _gemini_scenes(story: str, style: str, count: int):
         "Return ONLY valid JSON: {\"scenes\":[{\"prompt\":\"visual description\","
         "\"narration\":\"spoken narration\"}]}. Each scene should advance the story, "
         "keep character and setting continuity, and have concise narration. "
-        "Do not add markdown fences. STORY:\\n" + story
+        "Do not add markdown fences. STORY:\n" + story
     )
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -44,54 +74,57 @@ def _gemini_scenes(story: str, style: str, count: int):
     with urlopen(req, timeout=45) as response:
         data = json.loads(response.read().decode("utf-8"))
     raw = data["candidates"][0]["content"]["parts"][0]["text"]
-    parsed = json.loads(raw)
-    scenes = parsed.get("scenes", [])
-    if not isinstance(scenes, list):
-        return []
-    clean = []
-    for item in scenes:
-        if isinstance(item, dict) and str(item.get("prompt", "")).strip():
-            clean.append({
-                "prompt": str(item.get("prompt", "")).strip()[:1200],
-                "narration": str(item.get("narration", "")).strip()[:700],
-            })
-    return clean
+    return _decode_scenes(raw)
 
 
-def _openai_compatible_scenes(story: str, style: str, count: int):
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+def _freemodel_scenes(story: str, style: str, count: int):
+    """Use FreeModel's OpenAI-compatible chat endpoint when Gemini is unavailable."""
+    api_key = os.getenv("FREEMODEL_API_KEY", "").strip()
     if not api_key:
         return []
-    base = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
-    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
-    prompt = (f"Turn this story into exactly {count} sequential scenes for a {style} video. "
-              'Return only JSON: {"scenes":[{"prompt":"visual description","narration":"spoken narration"}]}. '
-              "Keep characters and setting consistent. STORY:\\n" + story)
-    body = {"model": model, "temperature": 0.7, "messages": [{"role": "user", "content": prompt}],
-            "response_format": {"type": "json_object"}}
-    req = Request(base + "/chat/completions", data=json.dumps(body).encode("utf-8"),
-                  headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
-                  method="POST")
-    with urlopen(req, timeout=45) as response:
+    base_url = os.getenv("FREEMODEL_BASE_URL", "https://freemodel.in/v1").strip().rstrip("/")
+    model = os.getenv("FREEMODEL_MODEL", "deepseek-v4.1-flash-1017").strip()
+    prompt = (
+        f"Turn the story into exactly {count} sequential scenes for a {style} video. "
+        "Return only a valid JSON object with this exact shape: "
+        "{\"scenes\":[{\"prompt\":\"visual description\",\"narration\":\"spoken narration\"}]}. "
+        "Keep characters, locations and visual style consistent. No markdown fences.\n\nSTORY:\n"
+        + story
+    )
+    body = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": "You create concise, coherent video storyboards. Output valid JSON only."},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0.7,
+    }
+    req = Request(
+        base_url + "/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(req, timeout=60) as response:
         data = json.loads(response.read().decode("utf-8"))
-    parsed = json.loads(data["choices"][0]["message"]["content"])
-    return [{"prompt": str(x.get("prompt", "")).strip()[:1200],
-             "narration": str(x.get("narration", "")).strip()[:700]}
-            for x in parsed.get("scenes", []) if isinstance(x, dict) and str(x.get("prompt", "")).strip()]
-
+    return _decode_scenes(data["choices"][0]["message"]["content"])
 
 def split_story(story: str, style: str):
     words = len(story.split())
     count = max(6, min(8, round(words / 28) or 6))
+
+    # Provider order: Gemini first, then FreeModel, then deterministic local scenes.
+    scenes = []
     try:
         scenes = _gemini_scenes(story, style, count)
     except Exception:
         scenes = []
     if not scenes:
         try:
-            scenes = _openai_compatible_scenes(story, style, count)
+            scenes = _freemodel_scenes(story, style, count)
         except Exception:
             scenes = []
+
     if not scenes:
         sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", story.strip()) if s.strip()]
         if not sentences:
@@ -105,12 +138,14 @@ def split_story(story: str, style: str):
                 "prompt": f"{style} cinematic scene illustrating: {narration[:900]}",
                 "narration": narration[:700],
             })
+
     scenes = scenes[:8]
     while len(scenes) < 6:
-        scenes.append({"prompt": f"{style} visual continuation, consistent characters and setting.",
-                       "narration": ""})
+        scenes.append({
+            "prompt": f"{style} visual continuation, consistent characters and setting.",
+            "narration": "",
+        })
     return scenes
-
 
 def _escape_filter_path(path: Path):
     return str(path.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")

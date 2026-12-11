@@ -90,7 +90,7 @@ def create_video(story,style,ratio,request:gr.Request):
         if item is None: break
         yield item,None
     if result.get("error"):
-        yield "❌ "+result["error"]+"\n\nAI provider errors and quota limits automatically fall back to free animated scene cards.",None
+        yield "❌ "+result["error"]+"\n\nGemini and FreeModel errors automatically fall back to free animated scene cards.",None
     else: yield "✅ Your MP4 is ready. Temporary processing files were cleaned.",result["path"]
 
 CSS="""
