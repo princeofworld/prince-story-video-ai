@@ -43,7 +43,7 @@ def create_account(email, password, confirm_password):
             db.commit()
         return True, "Account create ho gaya. Welcome!"
     except IntegrityError:
-        return False, "Is email ka account pehle se hai. Login karo."
+        return False, "Is email se account pehle se bana hua hai. Dobara account mat banao — Login tab kholo aur wahi password use karo."
     except DB_ERRORS + (RuntimeError, ValueError):
         return False, "Account create nahi ho saka. Thodi der baad try karo."
 
