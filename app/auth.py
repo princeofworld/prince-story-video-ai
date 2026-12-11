@@ -61,5 +61,5 @@ def login(email, password):
         if not hmac.compare_digest(actual, row[0]):
             return False, "Email ya password galat hai."
         return True, "Login successful."
-    except (Error, RuntimeError, ValueError):
+    except DB_ERRORS + (RuntimeError, ValueError):
         return False, "Login abhi available nahi hai. Dobara try karo."
