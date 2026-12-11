@@ -20,7 +20,7 @@ jobs:
         run: pip install -r requirements.txt "gradio[oauth,mcp]==6.33.0" "spaces==0.52.1"
       - name: Import Gradio app and run a short end-to-end render
         run: |
-          python -m py_compile app.py app/__init__.py app/auth.py app/wallet.py app/ad_rewards.py app/pipeline.py
+          python -m py_compile app.py app/__init__.py app/auth.py app/wallet.py app/ad_rewards.py app/admin_wallet.py app/pipeline.py
           python - <<'PY'
           import asyncio
           import importlib.util
@@ -84,6 +84,16 @@ jobs:
               second_started = ad_rewards.time.time()
               with patch.object(ad_rewards.time, "time", return_value=second_started + 16):
                   assert ad_rewards.claim_completed_preview("friend@example.com", second_preview) == 2
+              # Admin wallet adjustments are audited and cannot create negative balances.
+              import app.admin_wallet as admin_wallet
+              assert admin_wallet.overview()["users"] == 2
+              assert admin_wallet.adjust_credits("prince@example.com", "friend@example.com", 5, "CI admin test") == 5
+              assert admin_wallet.overview()["credits"] == 45
+              try:
+                  admin_wallet.adjust_credits("prince@example.com", "friend@example.com", -999, "negative balance test")
+                  raise AssertionError("Admin adjustment must not create a negative balance")
+              except ValueError:
+                  pass
               del os.environ["AUTH_DB_PATH"]
           scenes = pipeline.split_story(
               "A young explorer finds a hidden city beneath the desert. "
