@@ -217,6 +217,12 @@ CSS="""
 #developer-footer .contact-row{display:flex;justify-content:center;align-items:center;gap:10px 22px;flex-wrap:wrap;font-size:14px}
 #developer-footer a{color:#8fc5ff;text-decoration:none}
 #developer-footer a:hover{text-decoration:underline}
+#user-dashboard-header{align-items:flex-start!important;gap:12px!important;margin:0 0 12px}
+#user-dashboard-title{min-width:0}
+#user-menu{width:auto!important;flex:0 0 auto!important;margin-left:auto}
+#user-menu>div:first-child{border:1px solid #34445d!important;border-radius:10px!important;background:#101b2c!important;padding:4px 12px!important;min-height:40px}
+#user-menu button{width:100%;white-space:nowrap}
+@media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}}
 .ad-rewards-card{background:#101b2c;border:1px solid #2b405d;border-radius:12px;padding:13px 15px;margin:8px 0 14px}
 .ad-rewards-heading{font-size:16px;font-weight:700;color:#e4efff;margin-bottom:10px}
 .ad-rewards-slot{min-height:68px;display:grid;place-items:center;border:1px dashed #405572;border-radius:9px;padding:10px;overflow:hidden}
@@ -439,9 +445,13 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 signup_button = gr.Button("Create account", variant="primary")
                 login_link = gr.Button("Already registered? Login")
         with gr.Column(visible=False) as account_panel:
-            gr.Markdown("## USER DASHBOARD")
-            account_label = gr.Markdown()
-            logout_button = gr.Button("Logout", variant="secondary")
+            with gr.Row(elem_id="user-dashboard-header"):
+                with gr.Column(scale=8, elem_id="user-dashboard-title"):
+                    gr.Markdown("## USER DASHBOARD")
+                    account_label = gr.Markdown()
+                with gr.Column(scale=0, min_width=58):
+                    with gr.Accordion("⋮", open=False, elem_id="user-menu"):
+                        logout_button = gr.Button("Logout", variant="secondary")
             wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.")
             gr.Markdown("### Account Credits")
             with gr.Column(visible=False) as admin_entry:
