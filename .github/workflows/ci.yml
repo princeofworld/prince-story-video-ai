@@ -17,7 +17,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-dejavu-core
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt "gradio[oauth,mcp]==6.33.0" "spaces==0.52.1"
       - name: Import Gradio app and run a short end-to-end render
         run: |
           python -m py_compile app.py app/__init__.py app/pipeline.py
