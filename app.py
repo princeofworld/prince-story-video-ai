@@ -262,6 +262,13 @@ html,body{background:var(--page)!important;color:var(--text)!important}
 #video-workspace{background:radial-gradient(ellipse at 8% 18%,rgba(14,165,233,.07),transparent 38%),radial-gradient(ellipse at 92% 78%,rgba(139,92,246,.07),transparent 42%)!important;background-size:180% 180%!important;animation:prince-canvas-flow 32s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){.gradio-container,#video-workspace,.gradio-container .panel,.gradio-container .tabitem,.gradio-container .accordion,#credit-wallet,#story-prompt,#output-video,#ad-rewards-panel .ad-rewards-card{animation:none!important;transform:none!important;transition:none!important;background-position:50% 50%!important}}
 @media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}#hero{padding:17px 4px 13px}#hero .brand-mark{width:min(215px,66vw)}#hero .developer-identity{max-width:96%;border-radius:16px;padding:9px 12px;gap:5px 8px;font-size:12px}#credit-wallet{padding:13px!important}}
+/* Authentication cards stay readable on desktop and stack naturally on phones. */
+#auth-panel{width:100%!important;min-width:0!important}
+#auth-panel-cards{width:100%!important;align-items:stretch!important;gap:16px!important}
+#login-card,#signup-card{min-width:0!important;padding:18px!important;border:1px solid #304563!important;border-radius:16px!important;background:linear-gradient(145deg,rgba(17,29,50,.98),rgba(18,25,45,.98))!important;box-shadow:0 14px 34px rgba(0,0,0,.22)!important}
+#login-card h2,#signup-card h2{margin-top:0!important;color:#f8fafc!important}
+#login-card button,#signup-card button{width:100%!important;min-height:46px!important;margin-top:8px!important}
+@media(max-width:640px){#auth-panel-cards{flex-direction:column!important}#login-card,#signup-card{width:100%!important}}
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
 LEGAL="""
@@ -480,21 +487,23 @@ def do_logout(auth_token, request: gr.Request):
 
 with gr.Blocks(title="Prince Story Video AI") as demo:
     auth_token = gr.State(value=None)
-    auth_status = gr.Markdown("**Please create an account or log in to access the video workspace.**")
     gr.HTML(f"""<div id="hero">{LOGO_SVG}<div class="developer-identity" aria-label="Developer and administrator contact details"><span class="identity-role">Developer / Admin</span><strong>Prince</strong><span class="identity-divider">·</span><span>Mobile <a href="tel:7842374273">7842374273</a></span><span class="identity-divider">·</span><span>Instagram <a href="https://www.instagram.com/princeurfsmart/" target="_blank" rel="noopener noreferrer">@princeurfsmart</a></span></div><div class="brand-tagline">PRINCE STORY VIDEO AI <span>•</span> WEB ONLY - NO MOBILE APP OR APK</div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
+    auth_status = gr.Markdown("**Please log in or create an account to access the video workspace.**")
     with gr.Row():
-        with gr.Column(visible=True) as auth_panel:
-            # Login is the first/default tab for returning users. Account creation
-            # is deliberately separate so existing users do not accidentally sign up again.
-            with gr.Tabs(selected=0) as auth_tabs:
-                with gr.Tab("Login", id="login-tab"):
-                    gr.Markdown("## Welcome back")
+        # Keep the whole authentication section visible for logged-out visitors.
+        # Login and Create Account are independent cards; no Tabs/selected-state
+        # or nested visibility state can accidentally hide the forms.
+        with gr.Column(visible=True, elem_id="auth-panel") as auth_panel:
+            with gr.Row(elem_id="auth-panel-cards"):
+                with gr.Column(scale=1, min_width=280, elem_id="login-card"):
+                    gr.Markdown("## Login")
+                    gr.Markdown("Welcome back. Use your existing account ID and app password.")
                     login_email = gr.Textbox(label="Account ID (Email / Gmail)", placeholder="you@gmail.com")
                     login_password = gr.Textbox(label="Password", type="password")
                     login_button = gr.Button("Login", variant="primary")
-                with gr.Tab("Create Account", id="create-account-tab"):
-                    gr.Markdown("## Create a new account")
-                    gr.Markdown("Use a separate password for this app. Never enter your Google/Gmail password here.")
+                with gr.Column(scale=1, min_width=280, elem_id="signup-card"):
+                    gr.Markdown("## Create Account")
+                    gr.Markdown("New here? Create an account. Use a separate password for this app, not your Google password.")
                     signup_email = gr.Textbox(label="Account ID (Email / Gmail)", placeholder="you@gmail.com")
                     signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
                     signup_confirm = gr.Textbox(label="Confirm password", type="password")
