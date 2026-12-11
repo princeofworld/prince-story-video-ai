@@ -26,6 +26,12 @@ A free native Gradio Space that turns a story into a narrated, subtitled video o
 ## Zero-cost operation
 The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
 
+## Accounts and login
+- Users can create an account with an email address (including Gmail) and a separate password for this app.
+- Passwords are stored only as salted PBKDF2-HMAC-SHA256 hashes; raw passwords are never stored.
+- Never enter a Google/Gmail account password into this app. A Gmail address is only used as the account email; Google Sign-In requires a separate official OAuth integration and configured credentials.
+- Account records use persistent `/data` storage when available, otherwise local Space storage.
+
 ## Usage limits and live status
 - Default daily limit: 3 videos per IP, reset at 00:00 UTC.
 - Default concurrent renders: 1.
@@ -44,7 +50,7 @@ The workflow `.github/workflows/sync-huggingface.yml` pushes `main` to https://h
 - `FREEMODEL_API_KEY`, `FREEMODEL_BASE_URL`, `FREEMODEL_MODEL`, `FREEMODEL_IMAGE_MODEL`
 - `EDGE_TTS_VOICE`, `EDGE_TTS_RATE`
 - `DAILY_GENERATION_LIMIT`, `MAX_CONCURRENT_JOBS`, `MAX_EXPECTED_RENDER_SECONDS`, `OUTPUT_RETENTION_HOURS`
-- `OUTPUT_DIR`, `QUOTA_DB_PATH`
+- `OUTPUT_DIR`, `QUOTA_DB_PATH`, `AUTH_DB_PATH`
 
 ## Web-only
 The Gradio UI includes How It Works, Examples, FAQ, Privacy Policy, Terms of Use and HTML ad-slot placeholders. This project is web-only.
