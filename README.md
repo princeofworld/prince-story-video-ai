@@ -24,7 +24,7 @@ A free native Gradio Space that turns a story into a narrated, subtitled video o
 - Intermediate files are temporary and automatically removed. Finished videos expire after `OUTPUT_RETENTION_HOURS` (default 24).
 
 ## Zero-cost operation
-Local scene rendering, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
+The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
 
 ## Usage limits and live status
 - Default daily limit: 3 videos per IP, reset at 00:00 UTC.
