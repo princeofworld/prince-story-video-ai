@@ -134,6 +134,9 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
     global ACTIVE
     story = (story or "").strip()
     email = session_email(auth_token, request)
+    if not email:
+        yield "Please sign up or log in before generating a video.", None, ""
+        return
     if len(story) < 10:
         yield "Enter at least 10 characters of story text.", None, ""
         return
@@ -145,11 +148,7 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
         ACTIVE += 1
     job = uuid.uuid4().hex
     try:
-        if email:
-            reservation, charged = reserve_video(email, job)
-        else:
-            reserve(ip)
-            reservation, charged = "guest", 0
+        reservation, charged = reserve_video(email, job)
     except ValueError as exc:
         with LOCK:
             ACTIVE = max(0, ACTIVE - 1)
@@ -186,8 +185,7 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
             events.put(None)
 
     threading.Thread(target=worker, daemon=True).start()
-    allowance = ("Guest access · IP daily allowance" if not email else
-                 ("today’s free video" if reservation == "daily_free" else f"{charged} credits charged"))
+    allowance = ("today’s free video" if reservation == "daily_free" else f"{charged} credits charged")
     yield f"**Accepted · {allowance}**\n\nCreating 6–8 scenes (~40 seconds)…", None, live_readout(started_at)
     latest_stage, latest_progress, latest_message = "Starting", 0, "Preparing the render…"
     while True:
@@ -204,10 +202,7 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
         yield status, None, live_readout(started_at, message="Live render status updates every second.")
 
     if result.get("error"):
-        if email:
-            refund_video(email, job, reservation)
-        else:
-            refund(ip)
+        refund_video(email, job, reservation)
         yield "❌ " + result["error"] + "\n\nYour allowance/credits were refunded. Optional image-provider errors automatically fall back to the built-in CPU 3D mesh renderer.", None, live_readout(started_at, "Failed")
     else:
         yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. Temporary processing files were cleaned.", result["path"], live_readout(started_at, "Completed")
@@ -414,7 +409,7 @@ def do_login(email, password, request: gr.Request):
     return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
             f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
             ad_rewards_panel(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized))),
-            gr.update(visible=False))
+            gr.update(visible=False), gr.update(visible=bool(ok)))
 
 def do_signup(email, password, confirm, referral_code, request: gr.Request):
     ok, message = create_account(email, password, confirm)
@@ -436,7 +431,7 @@ def do_signup(email, password, confirm, referral_code, request: gr.Request):
     return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
             f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
             ad_rewards_panel(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized))),
-            gr.update(visible=False))
+            gr.update(visible=False), gr.update(visible=bool(ok)))
 
 def show_signup():
     return gr.update(visible=False), gr.update(visible=True)
@@ -455,12 +450,14 @@ def do_logout(auth_token, request: gr.Request):
         if auth_token:
             ADMIN_SESSIONS.discard(auth_token)
     return (None, gr.update(visible=True), gr.update(visible=False),
-            "Logged out. Guest video generation remains available.",
-            gr.update(visible=False), gr.update(visible=False), "Admin panel locked.")
+            "Logged out. Please log in again to access the video workspace.",
+            gr.update(visible=False), gr.update(visible=False), "Admin panel locked.",
+            gr.update(visible=False))
 
 with gr.Blocks(title="Prince Story Video AI") as demo:
     auth_token = gr.State(value=None)
-    auth_status = gr.Markdown("**Guest mode:** You can create a video without an account. Sign in to open your private User Dashboard. Administrator tools are separate and restricted.")
+    auth_status = gr.Markdown("**Please create an account or log in to access the video workspace.**")
+    gr.HTML(f"<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>")
     with gr.Row():
         with gr.Column(visible=True) as auth_panel:
             with gr.Column(visible=True) as login_panel:
@@ -527,35 +524,35 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 ad_claim = gr.Button("Claim 1 demo coin", interactive=False, variant="primary")
                 ad_timer = gr.Timer(value=1, active=False)
 
-    gr.HTML(f"<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>")
-    gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
-    with gr.Row():
-        with gr.Column():
-            story = gr.Textbox(label="Your story or prompt", lines=9, max_length=12000,
-                               placeholder="A young explorer discovers a hidden city beneath the desert…")
-            style = gr.Dropdown(["Cinematic", "Realistic", "Anime", "3D"], value="Cinematic", label="Visual style")
-            ratio = gr.Radio(["16:9", "9:16"], value="16:9", label="Aspect ratio")
-            go = gr.Button("✦ Generate my 40-second video", variant="primary")
-            status = gr.Markdown("Guest access enabled · 3 videos per IP per UTC day. Sign in for your account allowance and wallet.")
-            live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
-        with gr.Column():
-            video = gr.Video(label="Your finished MP4", format="mp4")
-    gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BELOW GENERATOR</div>")
-    gr.HTML(HOW)
-    gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BEFORE FAQ</div>")
-    with gr.Accordion("Examples · FAQ · Privacy · Terms", open=False):
-        gr.HTML(LEGAL)
+    with gr.Column(visible=False) as workspace_panel:
+        gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
+        with gr.Row():
+            with gr.Column():
+                story = gr.Textbox(label="Your story or prompt", lines=9, max_length=12000,
+                                   placeholder="A young explorer discovers a hidden city beneath the desert…")
+                style = gr.Dropdown(["Cinematic", "Realistic", "Anime", "3D"], value="Cinematic", label="Visual style")
+                ratio = gr.Radio(["16:9", "9:16"], value="16:9", label="Aspect ratio")
+                go = gr.Button("✦ Generate my 40-second video", variant="primary")
+                status = gr.Markdown("Guest access enabled · 3 videos per IP per UTC day. Sign in for your account allowance and wallet.")
+                live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
+            with gr.Column():
+                video = gr.Video(label="Your finished MP4", format="mp4")
+        gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BELOW GENERATOR</div>")
+        gr.HTML(HOW)
+        gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BEFORE FAQ</div>")
+        with gr.Accordion("Examples · FAQ · Privacy · Terms", open=False):
+            gr.HTML(LEGAL)
     gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div class='contact-row'><span>Mobile: <a href='tel:7842374273'>7842374273</a></span><span>Instagram: <a href='https://www.instagram.com/princeurfsmart/' target='_blank' rel='noopener noreferrer'>@princeurfsmart</a></span></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
     zerogpu_compatibility_button = gr.Button(visible=False)
 
     login_button.click(do_login, [login_email, login_password],
-        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel])
+        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel])
     signup_button.click(do_signup, [signup_email, signup_password, signup_confirm, signup_referral],
-        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel])
+        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel])
     signup_link.click(show_signup, [], [login_panel, signup_panel])
     login_link.click(show_login, [], [login_panel, signup_panel])
     logout_button.click(do_logout, [auth_token],
-        [auth_token, auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status])
+        [auth_token, auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status, workspace_panel])
     go.click(create_video, [story, style, ratio, auth_token], [status, video, live],
              concurrency_limit=MAX_ACTIVE).then(refresh_wallet, [auth_token], [wallet_info])
     admin_unlock_button.click(admin_unlock, [admin_passkey, auth_token],
