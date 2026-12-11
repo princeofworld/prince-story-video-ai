@@ -1,4 +1,4 @@
-import hashlib, hmac, html, os, queue, shutil, sqlite3, threading, time, uuid
+import hashlib, hmac, html, os, queue, secrets, shutil, sqlite3, threading, time, uuid
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,15 +24,18 @@ from app.admin_wallet import overview as admin_wallet_overview, adjust_credits a
 ADMIN_SESSIONS = set()
 ADMIN_SESSIONS_LOCK = threading.Lock()
 
-USER_SESSIONS = {}
-USER_SESSIONS_LOCK = threading.Lock()
+AUTH_SESSIONS = {}
+AUTH_SESSIONS_LOCK = threading.Lock()
 
-def session_email(request):
+def session_email(auth_token, request):
     session_hash = getattr(request, "session_hash", None) if request else None
-    if not session_hash:
+    if not auth_token or not session_hash:
         return None
-    with USER_SESSIONS_LOCK:
-        return USER_SESSIONS.get(session_hash)
+    with AUTH_SESSIONS_LOCK:
+        record = AUTH_SESSIONS.get(auth_token)
+        if not record or not hmac.compare_digest(record[1], session_hash):
+            return None
+        return record[0]
 
 
 LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
@@ -122,10 +125,10 @@ def cleanup():
     with closing(sqlite3.connect(DB,timeout=10)) as db:
         db.execute("DELETE FROM daily_usage WHERE day < ?",(datetime.now(timezone.utc).date().isoformat(),)); db.commit()
 
-def create_video(story, style, ratio, request: gr.Request):
+def create_video(story, style, ratio, auth_token, request: gr.Request):
     global ACTIVE
     story = (story or "").strip()
-    email = session_email(request)
+    email = session_email(auth_token, request)
     if len(story) < 10:
         yield "Enter at least 10 characters of story text.", None, ""
         return
@@ -270,8 +273,8 @@ def ad_rewards_panel(email):
         "<p class='reward-note'>These are completed demo previews, not verified third-party ad impressions. No live ad network is connected.</p></div>"
     )
 
-def begin_ad_preview(request: gr.Request):
-    email = session_email(request)
+def begin_ad_preview(auth_token, request: gr.Request):
+    email = session_email(auth_token, request)
     if not email:
         return None, "Login required for personal Ad Rewards.", gr.update(interactive=False), gr.update(active=False)
     try:
@@ -280,8 +283,8 @@ def begin_ad_preview(request: gr.Request):
     except ValueError as exc:
         return None, str(exc), gr.update(interactive=False), gr.update(active=False)
 
-def ad_preview_tick(session_id, request: gr.Request):
-    email = session_email(request)
+def ad_preview_tick(session_id, auth_token, request: gr.Request):
+    email = session_email(auth_token, request)
     if not email or not session_id:
         return "Login and start a demo preview to begin.", gr.update(interactive=False), gr.update(active=False)
     remaining = preview_seconds_left(email, session_id)
@@ -291,8 +294,8 @@ def ad_preview_tick(session_id, request: gr.Request):
         return "Preview complete. You can now claim 1 demo coin.", gr.update(interactive=True), gr.update(active=False)
     return f"Demo preview in progress · {remaining}s remaining. Reward unlocks only after completion.", gr.update(interactive=False), gr.update(active=True)
 
-def claim_ad_preview(session_id, request: gr.Request):
-    email = session_email(request)
+def claim_ad_preview(session_id, auth_token, request: gr.Request):
+    email = session_email(auth_token, request)
     if not email:
         raise gr.Error("Please login before claiming a personal reward.")
     try:
@@ -305,26 +308,24 @@ def _is_configured_admin(email):
     expected = os.getenv("PRINCE_ADMIN_EMAIL", "").strip().lower()
     return bool(expected and email and hmac.compare_digest(expected, email.strip().lower()))
 
-def _admin_session_ok(request):
-    email = session_email(request)
-    session_hash = getattr(request, "session_hash", None) if request else None
+def _admin_session_ok(auth_token, request):
+    email = session_email(auth_token, request)
     with ADMIN_SESSIONS_LOCK:
-        return bool(_is_configured_admin(email) and session_hash and session_hash in ADMIN_SESSIONS)
+        return bool(_is_configured_admin(email) and auth_token and auth_token in ADMIN_SESSIONS)
 
-def admin_unlock(passkey, request: gr.Request):
-    email = session_email(request)
+def admin_unlock(passkey, auth_token, request: gr.Request):
+    email = session_email(auth_token, request)
     configured_key = os.getenv("ADMIN_PASSKEY", "") or os.getenv("PRINCE_ADMIN_PASSKEY", "")
     if not _is_configured_admin(email) or not configured_key or not passkey or not hmac.compare_digest(configured_key, str(passkey)):
         return "Admin verification failed.", gr.update(visible=False), ""
-    session_hash = getattr(request, "session_hash", None)
-    if not session_hash:
+    if not auth_token:
         return "Secure admin session unavailable. Reload and login again.", gr.update(visible=False), ""
     with ADMIN_SESSIONS_LOCK:
-        ADMIN_SESSIONS.add(session_hash)
-    return "Admin access verified for this session.", gr.update(visible=True), admin_wallet_dashboard(request)
+        ADMIN_SESSIONS.add(auth_token)
+    return "Admin access verified for this session.", gr.update(visible=True), admin_wallet_dashboard(auth_token, request)
 
-def admin_wallet_dashboard(request: gr.Request):
-    if not _admin_session_ok(request):
+def admin_wallet_dashboard(auth_token, request: gr.Request):
+    if not _admin_session_ok(auth_token, request):
         raise gr.Error("Admin permission required.")
     data = admin_wallet_overview()
     lines = [
@@ -339,33 +340,34 @@ def admin_wallet_dashboard(request: gr.Request):
               "*Display-ad controls are unavailable until a real approved ad provider is integrated.*"]
     return "\\n".join(lines)
 
-def admin_adjust(target_email, amount, reason, request: gr.Request):
-    if not _admin_session_ok(request):
+def admin_adjust(target_email, amount, reason, auth_token, request: gr.Request):
+    if not _admin_session_ok(auth_token, request):
         raise gr.Error("Admin permission required.")
-    email = session_email(request)
+    email = session_email(auth_token, request)
     try:
         balance = admin_adjust_credits(email, target_email, amount, reason)
-        return f"Updated {target_email.strip().lower()} promotional balance: {balance} credits.", admin_wallet_dashboard(request)
+        return f"Updated {target_email.strip().lower()} promotional balance: {balance} credits.", admin_wallet_dashboard(auth_token, request)
     except ValueError as exc:
-        return str(exc), admin_wallet_dashboard(request)
+        return str(exc), admin_wallet_dashboard(auth_token, request)
 
-def admin_lock(request: gr.Request):
-    session_hash = getattr(request, "session_hash", None)
+def admin_lock(auth_token, request: gr.Request):
     with ADMIN_SESSIONS_LOCK:
-        if session_hash:
-            ADMIN_SESSIONS.discard(session_hash)
+        if auth_token:
+            ADMIN_SESSIONS.discard(auth_token)
     return gr.update(visible=False), "Admin panel locked."
 
 def do_login(email, password, request: gr.Request):
     ok, message = login(email, password)
     normalized = (email or "").strip().lower() if ok else None
+    auth_token = None
     if ok:
         session_hash = getattr(request, "session_hash", None)
         if session_hash:
-            with USER_SESSIONS_LOCK:
-                USER_SESSIONS[session_hash] = normalized
+            auth_token = secrets.token_urlsafe(32)
+            with AUTH_SESSIONS_LOCK:
+                AUTH_SESSIONS[auth_token] = (normalized, session_hash)
         wallet_summary(normalized)
-    return (message, gr.update(visible=not ok), gr.update(visible=ok),
+    return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
             f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
             ad_rewards_panel(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized))),
             gr.update(visible=False))
@@ -379,6 +381,7 @@ def do_signup(email, password, confirm, referral_code, request: gr.Request):
             wallet_summary(normalized)
         except Exception:
             return ("Account cwith gr.Blocks(title="Prince Story Video AI") as demo:
+    auth_token = gr.State(value=None)
     auth_status = gr.Markdown("**Guest mode:** You can create a video without an account. Login to view your personal wallet and Ad Rewards.")
     with gr.Row():
         with gr.Column(visible=True) as auth_panel:
@@ -447,21 +450,21 @@ def do_signup(email, password, confirm, referral_code, request: gr.Request):
     zerogpu_compatibility_button = gr.Button(visible=False)
 
     login_button.click(do_login, [login_email, login_password],
-        [auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel])
+        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel])
     signup_button.click(do_signup, [signup_email, signup_password, signup_confirm, signup_referral],
         [auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel])
     signup_link.click(show_signup, [], [login_panel, signup_panel])
     login_link.click(show_login, [], [login_panel, signup_panel])
-    logout_button.click(do_logout, [], [auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status])
-    go.click(create_video, [story, style, ratio], [status, video, live], concurrency_limit=MAX_ACTIVE).then(refresh_wallet, [], [wallet_info])
-    admin_unlock_button.click(admin_unlock, [admin_passkey], [admin_status, admin_panel, admin_wallet_view], queue=False)
-    admin_adjust_button.click(admin_adjust, [admin_target_email, admin_credit_amount, admin_adjust_reason],
+    logout_button.click(do_logout, [auth_token], [auth_token, auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status])
+    go.click(create_video, [story, style, ratio, auth_token], [status, video, live], concurrency_limit=MAX_ACTIVE).then(refresh_wallet, [auth_token], [wallet_info])
+    admin_unlock_button.click(admin_unlock, [admin_passkey, auth_token], [admin_status, admin_panel, admin_wallet_view], queue=False)
+    admin_adjust_button.click(admin_adjust, [admin_target_email, admin_credit_amount, admin_adjust_reason, auth_token],
                               [admin_adjust_status, admin_wallet_view], queue=False)
-    admin_refresh_button.click(admin_wallet_dashboard, [], [admin_wallet_view], queue=False)
-    admin_lock_button.click(admin_lock, [], [admin_panel, admin_status], queue=False)
-    ad_start.click(begin_ad_preview, [], [ad_session, ad_status, ad_claim, ad_timer], queue=False)
-    ad_timer.tick(ad_preview_tick, [ad_session], [ad_status, ad_claim, ad_timer], queue=False)
-    ad_claim.click(claim_ad_preview, [ad_session], [ad_status, ad_wallet_panel, ad_claim, ad_timer, ad_session], queue=False)
+    admin_refresh_button.click(admin_wallet_dashboard, [auth_token], [admin_wallet_view], queue=False)
+    admin_lock_button.click(admin_lock, [auth_token], [admin_panel, admin_status], queue=False)
+    ad_start.click(begin_ad_preview, [auth_token], [ad_session, ad_status, ad_claim, ad_timer], queue=False)
+    ad_timer.tick(ad_preview_tick, [ad_session, auth_token], [ad_status, ad_claim, ad_timer], queue=False)
+    ad_claim.click(claim_ad_preview, [ad_session, auth_token], [ad_status, ad_wallet_panel, ad_claim, ad_timer, ad_session], queue=False)
     zerogpu_compatibility_button.click(_zerogpu_startup_compatibility_probe, inputs=[], outputs=[])
 
 if __name__ == "__main__":
