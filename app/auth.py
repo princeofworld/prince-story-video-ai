@@ -4,7 +4,7 @@ import hmac
 import re
 import secrets
 from contextlib import closing
-from app.database import connect, IntegrityError, Error
+from app.database import connect, IntegrityError, DB_ERRORS
 
 ITERATIONS = 310_000
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -44,7 +44,7 @@ def create_account(email, password, confirm_password):
         return True, "Account create ho gaya. Welcome!"
     except IntegrityError:
         return False, "Is email ka account pehle se hai. Login karo."
-    except (Error, RuntimeError, ValueError):
+    except DB_ERRORS + (RuntimeError, ValueError):
         return False, "Account create nahi ho saka. Thodi der baad try karo."
 
 
