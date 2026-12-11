@@ -49,18 +49,19 @@ jobs:
                   pass
               module.refund("guest-ci-ip")
               assert module.reserve("guest-ci-ip") == 0
-          # Opaque auth tokens are tied to their originating Gradio session.
-          module.AUTH_SESSIONS["ci-session-token"] = ("person@example.com", "session-a")
-          assert module.session_email("ci-session-token", SimpleNamespace(session_hash="session-a")) == "person@example.com"
-          assert module.session_email("ci-session-token", SimpleNamespace(session_hash="session-b")) is None
+          # Random bearer auth tokens must work even when Gradio does not
+          # provide request.session_hash on a particular event path.
+          module.AUTH_SESSIONS["ci-session-token"] = "person@example.com"
+          assert module.session_email("ci-session-token", None) == "person@example.com"
+          assert module.session_email("unknown-token", None) is None
           module.AUTH_SESSIONS.pop("ci-session-token", None)
           os.environ["PRINCE_ADMIN_EMAIL"] = "prince@example.com"
           os.environ["ADMIN_PASSKEY"] = "ci-admin-passkey"
-          module.AUTH_SESSIONS["ci-prince-token"] = ("prince@example.com", "session-prince")
-          module.AUTH_SESSIONS["ci-user-token"] = ("regular@example.com", "session-user")
+          module.AUTH_SESSIONS["ci-prince-token"] = "prince@example.com"
+          module.AUTH_SESSIONS["ci-user-token"] = "regular@example.com"
           module.ADMIN_SESSIONS.add("ci-prince-token")
-          assert module._admin_session_ok("ci-prince-token", SimpleNamespace(session_hash="session-prince"))
-          assert not module._admin_session_ok("ci-user-token", SimpleNamespace(session_hash="session-user"))
+          assert module._admin_session_ok("ci-prince-token", None)
+          assert not module._admin_session_ok("ci-user-token", None)
           module.ADMIN_SESSIONS.clear()
           module.AUTH_SESSIONS.clear()
           os.environ.pop("PRINCE_ADMIN_EMAIL", None)
