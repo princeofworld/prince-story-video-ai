@@ -269,6 +269,38 @@ html,body{background:var(--page)!important;color:var(--text)!important}
 #login-card h2,#signup-card h2{margin-top:0!important;color:#f8fafc!important}
 #login-card button,#signup-card button{width:100%!important;min-height:46px!important;margin-top:8px!important}
 @media(max-width:640px){#auth-panel-cards{flex-direction:column!important}#login-card,#signup-card{width:100%!important}}
+
+/* Official, restrained brand system */
+.gradio-container{max-width:1040px!important;min-height:0!important;padding-bottom:28px!important}
+html,body{min-height:100%!important;background:#080d18!important}
+.gradio-container{background:linear-gradient(180deg,#0b1424 0%,#080d18 100%)!important;animation:none!important}
+#hero{max-width:880px;margin:14px auto 18px!important;padding:22px 24px 20px!important;border:1px solid #22334b;border-radius:20px;background:#101b2e;box-shadow:0 18px 48px rgba(0,0,0,.24)}
+#hero .brand-mark{width:min(210px,58vw)!important;margin-bottom:14px!important;filter:none!important}
+#hero .developer-identity{border-radius:12px!important;background:#14243a!important;border-color:#2a405c!important;box-shadow:none!important}
+#hero .brand-tagline{border-radius:8px!important;background:#0c1728!important;letter-spacing:.06em!important}
+#hero h1{font-size:clamp(1.65rem,4vw,2.55rem)!important;letter-spacing:-.035em!important}
+#hero p{font-size:14px!important}
+#auth-panel{max-width:480px!important;width:100%!important;margin:0 auto 28px!important;padding:22px!important;border:1px solid #263a55!important;border-radius:18px!important;background:#101b2e!important;box-shadow:0 20px 55px rgba(0,0,0,.28)!important}
+#auth-panel>div:first-child{text-align:center!important}
+#auth-panel h3{margin:0 0 5px!important;font-size:22px!important;letter-spacing:-.02em}
+#auth-panel p{font-size:13px!important;color:#aebed2!important}
+#auth-switcher{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;margin:16px 0 18px!important;padding:5px!important;border:1px solid #2a3b54!important;border-radius:12px!important;background:#0a1424!important}
+#auth-switcher button{min-height:42px!important;margin:0!important;border:1px solid transparent!important;box-shadow:none!important}
+#auth-switcher button.secondary{background:transparent!important;border-color:transparent!important;color:#aebed2!important}
+#login-card,#signup-card{width:100%!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;animation:none!important}
+#login-card input,#signup-card input{min-height:46px!important}
+#login-card button,#signup-card button{width:100%!important;min-height:48px!important;margin-top:14px!important}
+#auth-status{max-width:480px;margin:0 auto 14px!important}
+.gradio-container .block,.gradio-container .panel,.gradio-container .form,.gradio-container .tabitem,.gradio-container .accordion{box-shadow:none}
+#video-workspace{margin-top:20px!important}
+@media(max-width:640px){
+ .gradio-container{padding-left:12px!important;padding-right:12px!important}
+ #hero{margin:8px auto 14px!important;padding:17px 13px!important;border-radius:16px!important}
+ #hero .brand-mark{width:min(185px,58vw)!important}
+ #hero .developer-identity{max-width:100%!important;border-radius:12px!important}
+ #auth-panel{max-width:100%!important;padding:18px!important;margin-bottom:18px!important}
+}
+
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
 LEGAL="""
@@ -489,26 +521,24 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     auth_token = gr.State(value=None)
     gr.HTML(f"""<div id="hero">{LOGO_SVG}<div class="developer-identity" aria-label="Developer and administrator contact details"><span class="identity-role">Developer / Admin</span><strong>Prince</strong><span class="identity-divider">·</span><span>Mobile <a href="tel:7842374273">7842374273</a></span><span class="identity-divider">·</span><span>Instagram <a href="https://www.instagram.com/princeurfsmart/" target="_blank" rel="noopener noreferrer">@princeurfsmart</a></span></div><div class="brand-tagline">PRINCE STORY VIDEO AI <span>•</span> WEB ONLY - NO MOBILE APP OR APK</div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
     auth_status = gr.Markdown("**Please log in or create an account to access the video workspace.**")
-    with gr.Row():
-        # Keep the whole authentication section visible for logged-out visitors.
-        # Login and Create Account are independent cards; no Tabs/selected-state
-        # or nested visibility state can accidentally hide the forms.
-        with gr.Column(visible=True, elem_id="auth-panel") as auth_panel:
-            with gr.Row(elem_id="auth-panel-cards"):
-                with gr.Column(scale=1, min_width=280, elem_id="login-card"):
-                    gr.Markdown("## Login")
-                    gr.Markdown("Welcome back. Use your existing account ID and app password.")
-                    login_email = gr.Textbox(label="Account ID (Email / Gmail)", placeholder="you@gmail.com")
-                    login_password = gr.Textbox(label="Password", type="password")
-                    login_button = gr.Button("Login", variant="primary")
-                with gr.Column(scale=1, min_width=280, elem_id="signup-card"):
-                    gr.Markdown("## Create Account")
-                    gr.Markdown("New here? Create an account. Use a separate password for this app, not your Google password.")
-                    signup_email = gr.Textbox(label="Account ID (Email / Gmail)", placeholder="you@gmail.com")
-                    signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
-                    signup_confirm = gr.Textbox(label="Confirm password", type="password")
-                    signup_referral = gr.Textbox(label="Referral code (optional)")
-                    signup_button = gr.Button("Create account", variant="primary")
+    with gr.Column(visible=True, elem_id="auth-panel") as auth_panel:
+        gr.Markdown("### Welcome to Prince Story Video AI")
+        gr.Markdown("Sign in to continue, or create your account in seconds.")
+        with gr.Row(elem_id="auth-switcher"):
+            auth_login_tab = gr.Button("Login", variant="primary", elem_id="auth-login-tab")
+            auth_signup_tab = gr.Button("Create account", variant="secondary", elem_id="auth-signup-tab")
+        with gr.Column(visible=True, elem_id="login-card") as login_card:
+            login_email = gr.Textbox(label="Email / Account ID", placeholder="you@example.com")
+            login_password = gr.Textbox(label="Password", type="password")
+            login_button = gr.Button("Sign in", variant="primary")
+            gr.Markdown("Your account and credits stay associated with this email.")
+        with gr.Column(visible=False, elem_id="signup-card") as signup_card:
+            signup_email = gr.Textbox(label="Email / Account ID", placeholder="you@example.com")
+            signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
+            signup_confirm = gr.Textbox(label="Confirm password", type="password")
+            signup_referral = gr.Textbox(label="Referral code (optional)")
+            signup_button = gr.Button("Create account", variant="primary")
+            gr.Markdown("Use a separate password for this app. Never enter your Google password.")
         with gr.Column(visible=False) as account_panel:
             with gr.Row(elem_id="user-dashboard-header"):
                 with gr.Column(scale=8, elem_id="user-dashboard-title"):
@@ -570,6 +600,9 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 video = gr.Video(label="Your finished MP4", format="mp4", elem_id="output-video")
     # Branding is shown once in the top hero card; no duplicate footer.
     zerogpu_compatibility_button = gr.Button(visible=False)
+
+    auth_login_tab.click(show_login, inputs=[], outputs=[login_card, signup_card], queue=False)
+    auth_signup_tab.click(show_signup, inputs=[], outputs=[login_card, signup_card], queue=False)
 
     # Give immediate visible feedback on tap, then run authentication through
     # Gradio's normal queue so callback failures are surfaced consistently.
