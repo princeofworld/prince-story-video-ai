@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 88" role="img" aria-labelledby="title desc">
+  <title id="title">PRINCE</title><desc id="desc">PRINCE crown wordmark</desc>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8ab8ff"/><stop offset="1" stop-color="#65e0d1"/></linearGradient></defs>
+  <g fill="none" stroke="url(#g)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 28 37 43 55 17 73 43 92 28 84 58H26Z"/>
+    <path d="M30 68H80"/>
+  </g>
+  <text x="108" y="57" fill="#f4f7ff" font-family="Arial,Helvetica,sans-serif" font-size="43" font-weight="800" letter-spacing="5">PRINCE</text>
+</svg>
