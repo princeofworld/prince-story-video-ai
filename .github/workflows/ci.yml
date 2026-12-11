@@ -52,11 +52,15 @@ jobs:
               assert (mode, charged) == ("credits", 20)
               wallet.refund_video("friend@example.com", "ci-paid-job", mode)
               assert wallet.wallet_summary("friend@example.com")[0] == 20
+              # Refunded credits remain spendable: consume them once, then verify the balance guard.
+              mode, charged = wallet.reserve_video("friend@example.com", "ci-paid-after-refund")
+              assert (mode, charged) == ("credits", 20)
               try:
                   wallet.reserve_video("friend@example.com", "ci-no-credit-job")
-                  raise AssertionError("Expected insufficient credits after daily free video")
+                  raise AssertionError("Expected insufficient credits after spending refunded credits")
               except ValueError:
                   pass
+              assert wallet.wallet_summary("friend@example.com")[0] == 0
               del os.environ["AUTH_DB_PATH"]
           scenes = pipeline.split_story(
               "A young explorer finds a hidden city beneath the desert. "
