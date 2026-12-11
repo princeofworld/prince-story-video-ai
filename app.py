@@ -233,6 +233,8 @@ html,body{background:var(--page)!important;color:var(--text)!important}
 #hero .developer-identity a{color:#bae6fd;text-decoration:none;font-weight:650}
 #hero .developer-identity a:hover{text-decoration:underline;color:#fff}
 #hero .developer-identity .identity-divider{color:#64748b}
+#hero .brand-tagline{display:inline-flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px;margin:0 auto 14px;padding:7px 13px;border:1px solid rgba(96,165,250,.22);border-radius:999px;background:rgba(17,26,46,.72);color:#b9d7f3;font-size:11px;font-weight:750;letter-spacing:.10em;line-height:1.5;text-align:center}
+#hero .brand-tagline span{color:#64748b}
 #hero h1{font-size:clamp(1.85rem,5vw,3.2rem);line-height:1.12;margin:8px 0;background:linear-gradient(95deg,#f8fafc 8%,#7dd3fc 52%,#a5b4fc 92%);-webkit-background-clip:text;background-clip:text;color:transparent}
 #hero p{color:var(--muted);margin:8px auto 0;max-width:620px}
 .adslot{min-height:58px;border:1px dashed #34445d;border-radius:12px;display:grid;place-items:center;color:var(--subtle);background:rgba(17,26,46,.62);margin:12px 0 22px;font-size:11px;letter-spacing:.08em}
@@ -252,18 +254,14 @@ html,body{background:var(--page)!important;color:var(--text)!important}
 #video-workspace{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
 #story-prompt,#output-video{background:var(--surface)!important;border:1px solid var(--border)!important;border-radius:14px!important;padding:12px!important}
 #primary-generate{min-height:48px;font-size:15px!important;letter-spacing:.01em}
-#developer-footer{border-top:1px solid var(--border);margin-top:28px;padding:22px 12px 28px;text-align:center;color:var(--muted)}
-#developer-footer .footer-brand{font-weight:800;letter-spacing:3px;color:var(--text);font-size:15px;margin-bottom:8px}
-#developer-footer .contact-row{display:flex;justify-content:center;align-items:center;gap:10px 22px;flex-wrap:wrap;font-size:14px}
-#developer-footer a{color:#7dd3fc;text-decoration:none}
-#developer-footer a:hover{text-decoration:underline}
+
 @keyframes prince-canvas-flow{0%,100%{background-position:0% 0%}50%{background-position:100% 100%}}
 @keyframes prince-card-gradient{0%,100%{background-position:0% 50%;border-color:#263650;box-shadow:0 12px 32px rgba(0,0,0,.18),0 0 0 rgba(56,189,248,0)}50%{background-position:100% 50%;border-color:#405477;box-shadow:0 15px 36px rgba(0,0,0,.22),0 0 18px rgba(99,102,241,.09)}}
 @keyframes prince-card-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
 .gradio-container .panel,.gradio-container .tabitem,.gradio-container .accordion,#credit-wallet,#story-prompt,#output-video,#ad-rewards-panel .ad-rewards-card{background-image:linear-gradient(125deg,rgba(17,26,46,.98),rgba(19,33,58,.98),rgba(25,29,57,.98),rgba(17,26,46,.98))!important;background-size:260% 260%!important;animation:prince-card-gradient 24s ease-in-out infinite,prince-card-float 10s ease-in-out infinite}
 #video-workspace{background:radial-gradient(ellipse at 8% 18%,rgba(14,165,233,.07),transparent 38%),radial-gradient(ellipse at 92% 78%,rgba(139,92,246,.07),transparent 42%)!important;background-size:180% 180%!important;animation:prince-canvas-flow 32s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){.gradio-container,#video-workspace,.gradio-container .panel,.gradio-container .tabitem,.gradio-container .accordion,#credit-wallet,#story-prompt,#output-video,#ad-rewards-panel .ad-rewards-card{animation:none!important;transform:none!important;transition:none!important;background-position:50% 50%!important}}
-@media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}#hero{padding:17px 4px 13px}#hero .brand-mark{width:min(215px,66vw)}#hero .developer-identity{max-width:96%;border-radius:16px;padding:9px 12px;gap:5px 8px;font-size:12px}#developer-footer{padding:18px 8px 24px}#developer-footer .contact-row{flex-direction:column;gap:8px}#credit-wallet{padding:13px!important}}
+@media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}#hero{padding:17px 4px 13px}#hero .brand-mark{width:min(215px,66vw)}#hero .developer-identity{max-width:96%;border-radius:16px;padding:9px 12px;gap:5px 8px;font-size:12px}#credit-wallet{padding:13px!important}}
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
 LEGAL="""
@@ -483,24 +481,25 @@ def do_logout(auth_token, request: gr.Request):
 with gr.Blocks(title="Prince Story Video AI") as demo:
     auth_token = gr.State(value=None)
     auth_status = gr.Markdown("**Please create an account or log in to access the video workspace.**")
-    gr.HTML(f"""<div id="hero">{LOGO_SVG}<div class="developer-identity" aria-label="Developer and administrator contact details"><span class="identity-role">Developer / Admin</span><strong>Prince</strong><span class="identity-divider">·</span><span>Mobile <a href="tel:7842374273">7842374273</a></span><span class="identity-divider">·</span><span>Instagram <a href="https://www.instagram.com/princeurfsmart/" target="_blank" rel="noopener noreferrer">@princeurfsmart</a></span></div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
+    gr.HTML(f"""<div id="hero">{LOGO_SVG}<div class="developer-identity" aria-label="Developer and administrator contact details"><span class="identity-role">Developer / Admin</span><strong>Prince</strong><span class="identity-divider">·</span><span>Mobile <a href="tel:7842374273">7842374273</a></span><span class="identity-divider">·</span><span>Instagram <a href="https://www.instagram.com/princeurfsmart/" target="_blank" rel="noopener noreferrer">@princeurfsmart</a></span></div><div class="brand-tagline">PRINCE STORY VIDEO AI <span>•</span> WEB ONLY - NO MOBILE APP OR APK</div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
     with gr.Row():
         with gr.Column(visible=True) as auth_panel:
-            with gr.Column(visible=True) as login_panel:
-                gr.Markdown("## Login")
-                login_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
-                login_password = gr.Textbox(label="App password", type="password")
-                login_button = gr.Button("Login", variant="primary")
-                signup_link = gr.Button("Create account / Sign up")
-            with gr.Column(visible=False) as signup_panel:
-                gr.Markdown("## Create account")
-                gr.Markdown("Use a separate password for this app. Never enter your Google/Gmail password here.")
-                signup_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
-                signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
-                signup_confirm = gr.Textbox(label="Confirm password", type="password")
-                signup_referral = gr.Textbox(label="Referral code (optional)")
-                signup_button = gr.Button("Create account", variant="primary")
-                login_link = gr.Button("Already registered? Login")
+            # Login is the first/default tab for returning users. Account creation
+            # is deliberately separate so existing users do not accidentally sign up again.
+            with gr.Tabs(selected=0) as auth_tabs:
+                with gr.Tab("Login", id="login-tab"):
+                    gr.Markdown("## Welcome back")
+                    login_email = gr.Textbox(label="Account ID (Email / Gmail)", placeholder="you@gmail.com")
+                    login_password = gr.Textbox(label="Password", type="password")
+                    login_button = gr.Button("Login", variant="primary")
+                with gr.Tab("Create Account", id="create-account-tab"):
+                    gr.Markdown("## Create a new account")
+                    gr.Markdown("Use a separate password for this app. Never enter your Google/Gmail password here.")
+                    signup_email = gr.Textbox(label="Account ID (Email / Gmail)", placeholder="you@gmail.com")
+                    signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
+                    signup_confirm = gr.Textbox(label="Confirm password", type="password")
+                    signup_referral = gr.Textbox(label="Referral code (optional)")
+                    signup_button = gr.Button("Create account", variant="primary")
         with gr.Column(visible=False) as account_panel:
             with gr.Row(elem_id="user-dashboard-header"):
                 with gr.Column(scale=8, elem_id="user-dashboard-title"):
@@ -560,7 +559,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
             with gr.Column():
                 video = gr.Video(label="Your finished MP4", format="mp4", elem_id="output-video")
-    gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
+    # Branding is shown once in the top hero card; no duplicate footer.
     zerogpu_compatibility_button = gr.Button(visible=False)
 
     # Give immediate visible feedback on tap, then run authentication through
@@ -572,8 +571,6 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     signup_button.click(do_signup, [signup_email, signup_password, signup_confirm, signup_referral],
         [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel],
         queue=False)
-    signup_link.click(show_signup, [], [login_panel, signup_panel])
-    login_link.click(show_login, [], [login_panel, signup_panel])
     logout_button.click(do_logout, [auth_token],
         [auth_token, auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status, workspace_panel])
     go.click(create_video, [story, style, ratio, auth_token], [status, video, live],
