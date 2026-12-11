@@ -46,8 +46,23 @@ def _sqlite_path():
         return path
 
     data_dir = Path(os.getenv("PRINCE_DATA_DIR", "/data")).expanduser()
-    if data_dir.is_dir() and os.access(data_dir, os.W_OK):
-        path = data_dir / "users.sqlite3"
+    # os.access() can be optimistic on container mounts. Verify that this
+    # process can actually create and remove a file before selecting /data.
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        probe = data_dir / (".prince-storage-check-" + str(os.getpid()))
+        with open(probe, "w", encoding="utf-8") as handle:
+            handle.write("ok")
+        probe.unlink()
+        storage_writable = True
+    except OSError:
+        storage_writable = False
+
+    if storage_writable:
+        # Keep an existing database filename untouched so deployed accounts
+        # are not stranded by an upgrade. New installs use the requested users.db.
+        existing = data_dir / "users.sqlite3"
+        path = existing if existing.is_file() else data_dir / "users.db"
         legacy = Path(__file__).resolve().parent.parent / "users.sqlite3"
         if legacy.resolve() != path.resolve():
             _copy_legacy_database(legacy, path)
