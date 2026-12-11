@@ -49,7 +49,10 @@ def _sqlite_path():
     # os.access() can be optimistic on container mounts. Verify that this
     # process can actually create and remove a file before selecting /data.
     try:
-        data_dir.mkdir(parents=True, exist_ok=True)
+        # Do not create /data here: creating an ordinary directory inside the
+        # container would look writable but would still be erased on rebuild.
+        if not data_dir.is_dir():
+            raise OSError("Persistent data mount is not present.")
         probe = data_dir / (".prince-storage-check-" + str(os.getpid()))
         with open(probe, "w", encoding="utf-8") as handle:
             handle.write("ok")
