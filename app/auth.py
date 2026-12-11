@@ -21,7 +21,7 @@ from pathlib import Path
 from app.database import connect, IntegrityError, DB_ERRORS
 
 ITERATIONS = 310_000
-EMAIL_RE = re.compile(r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 _STORE_LOCK = threading.RLock()
 _JSON_STORE_PATH = None
 
