@@ -206,101 +206,52 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
 LOGO_SVG=Path(__file__).parent.joinpath("assets","prince-logo.svg").read_text(encoding="utf-8").replace("<svg ", "<svg class='brand-mark' ", 1)
 
 CSS="""
-:root{color-scheme:dark;--page:#070b14;--canvas:#0d1322;--surface:#111a2e;--surface-2:#162239;--border:#263650;--text:#f8fafc;--muted:#cbd5e1;--subtle:#94a3b8;--sky:#38bdf8;--indigo:#6366f1}
-html,body{background:var(--page)!important;color:var(--text)!important}
-.gradio-container{max-width:1120px!important;background:radial-gradient(ellipse at 12% 8%,rgba(14,165,233,.10),transparent 34%),radial-gradient(ellipse at 88% 24%,rgba(139,92,246,.10),transparent 38%),linear-gradient(180deg,var(--page),var(--canvas) 36%,var(--page))!important;background-size:160% 160%!important;animation:prince-canvas-flow 28s ease-in-out infinite;color:var(--text)!important}
-.gradio-container,.gradio-container *{box-sizing:border-box}
-.gradio-container .prose,.gradio-container .markdown-text,.gradio-container label,.gradio-container h1,.gradio-container h2,.gradio-container h3,.gradio-container h4{color:var(--text)}
-.gradio-container p,.gradio-container small,.gradio-container .secondary-text{color:var(--muted)}
-.gradio-container .block,.gradio-container .panel,.gradio-container .form,.gradio-container .tabitem,.gradio-container .accordion{background:var(--surface)!important;border:1px solid var(--border)!important;border-radius:14px!important;box-shadow:0 12px 32px rgba(0,0,0,.18)}
-.gradio-container .wrap,.gradio-container .gap{color:var(--text)}
-.gradio-container input,.gradio-container textarea,.gradio-container select,.gradio-container [role=combobox]{background:#0b1425!important;color:var(--text)!important;border:1px solid #33445f!important;border-radius:10px!important}
-.gradio-container input::placeholder,.gradio-container textarea::placeholder{color:#8292aa!important}
-.gradio-container input:focus,.gradio-container textarea:focus,.gradio-container select:focus{border-color:var(--sky)!important;box-shadow:0 0 0 2px rgba(56,189,248,.16)!important}
-.gradio-container button{border-radius:10px!important;transition:background .16s ease,border-color .16s ease,transform .16s ease}
-.gradio-container button.primary,.gradio-container button[variant=primary]{background:linear-gradient(110deg,#0284c7,#4f46e5)!important;border:1px solid #38bdf8!important;color:#fff!important;font-weight:700!important;box-shadow:0 8px 22px rgba(37,99,235,.2)!important}
-.gradio-container button.primary:hover,.gradio-container button[variant=primary]:hover{filter:brightness(1.08);transform:translateY(-1px)}
-.gradio-container button.secondary,.gradio-container button[variant=secondary]{background:#17243a!important;border:1px solid #3a4c68!important;color:var(--text)!important}
-.gradio-container button:focus-visible{outline:2px solid var(--sky)!important;outline-offset:2px}
-.gradio-container .tabs{border-bottom:1px solid var(--border)!important}
-.gradio-container .tab-nav button{color:var(--muted)!important}
-.gradio-container .tab-nav button.selected{color:var(--sky)!important;border-color:var(--sky)!important}
-#hero{text-align:center;padding:24px 8px 20px}
-#hero .brand-mark{display:block;width:min(250px,70vw);height:auto;margin:0 auto 12px;filter:drop-shadow(0 8px 22px rgba(56,189,248,.12))}
-#hero .developer-identity{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:7px 11px;max-width:900px;margin:0 auto 16px;padding:9px 15px;border:1px solid rgba(96,165,250,.28);border-radius:999px;background:linear-gradient(110deg,rgba(14,165,233,.10),rgba(99,102,241,.10),rgba(16,185,129,.08));box-shadow:0 8px 26px rgba(2,6,23,.22),inset 0 1px rgba(255,255,255,.05);color:#e2e8f0;font-size:13px;line-height:1.45}
-#hero .developer-identity .identity-role{color:#bae6fd;font-weight:700;letter-spacing:.025em}
-#hero .developer-identity strong{color:#fff;font-weight:800}
-#hero .developer-identity a{color:#bae6fd;text-decoration:none;font-weight:650}
-#hero .developer-identity a:hover{text-decoration:underline;color:#fff}
-#hero .developer-identity .identity-divider{color:#64748b}
-#hero .brand-tagline{display:inline-flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px;margin:0 auto 14px;padding:7px 13px;border:1px solid rgba(96,165,250,.22);border-radius:999px;background:rgba(17,26,46,.72);color:#b9d7f3;font-size:11px;font-weight:750;letter-spacing:.10em;line-height:1.5;text-align:center}
-#hero .brand-tagline span{color:#64748b}
-#hero h1{font-size:clamp(1.85rem,5vw,3.2rem);line-height:1.12;margin:8px 0;background:linear-gradient(95deg,#f8fafc 8%,#7dd3fc 52%,#a5b4fc 92%);-webkit-background-clip:text;background-clip:text;color:transparent}
-#hero p{color:var(--muted);margin:8px auto 0;max-width:620px}
-.adslot{min-height:58px;border:1px dashed #34445d;border-radius:12px;display:grid;place-items:center;color:var(--subtle);background:rgba(17,26,46,.62);margin:12px 0 22px;font-size:11px;letter-spacing:.08em}
-#user-dashboard-header{align-items:flex-start!important;gap:12px!important;margin:0 0 12px}
-#user-dashboard-title{min-width:0}
-#user-menu{width:auto!important;flex:0 0 auto!important;margin-left:auto}
-#user-menu>div:first-child{border:1px solid #3a4c68!important;border-radius:10px!important;background:#17243a!important;padding:4px 12px!important;min-height:40px}
-#user-menu button{width:100%;white-space:nowrap}
-#credit-wallet{background:linear-gradient(145deg,#14233b,#111a2e)!important;border:1px solid #365274!important;border-left:3px solid var(--sky)!important;border-radius:14px!important;padding:15px 17px!important;margin:8px 0 14px!important}
-#credit-wallet strong{color:#f8fafc}
-#ad-rewards-panel .ad-rewards-card{background:linear-gradient(145deg,#121f35,#111a2e);border:1px solid #334763;border-radius:14px;padding:15px 16px;margin:8px 0 16px;box-shadow:0 10px 26px rgba(0,0,0,.14)}
-.ad-rewards-heading{font-size:16px;font-weight:700;color:#f8fafc;margin-bottom:10px}
-.ad-rewards-slot{min-height:68px;display:grid;place-items:center;border:1px dashed #405572;border-radius:10px;padding:10px;overflow:hidden;background:rgba(7,11,20,.32)}
-.ad-slot-placeholder{display:flex;flex-direction:column;gap:4px;text-align:center;color:var(--muted);font-size:13px}
-.ad-slot-placeholder strong{color:#f8fafc;font-size:14px}
-.ad-rewards-note{font-size:12px;color:var(--subtle);margin:9px 0 0;line-height:1.5}
-#video-workspace{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
-#story-prompt,#output-video{background:var(--surface)!important;border:1px solid var(--border)!important;border-radius:14px!important;padding:12px!important}
-#primary-generate{min-height:48px;font-size:15px!important;letter-spacing:.01em}
-
-@keyframes prince-canvas-flow{0%,100%{background-position:0% 0%}50%{background-position:100% 100%}}
-@keyframes prince-card-gradient{0%,100%{background-position:0% 50%;border-color:#263650;box-shadow:0 12px 32px rgba(0,0,0,.18),0 0 0 rgba(56,189,248,0)}50%{background-position:100% 50%;border-color:#405477;box-shadow:0 15px 36px rgba(0,0,0,.22),0 0 18px rgba(99,102,241,.09)}}
-@keyframes prince-card-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
-.gradio-container .panel,.gradio-container .tabitem,.gradio-container .accordion,#credit-wallet,#story-prompt,#output-video,#ad-rewards-panel .ad-rewards-card{background-image:linear-gradient(125deg,rgba(17,26,46,.98),rgba(19,33,58,.98),rgba(25,29,57,.98),rgba(17,26,46,.98))!important;background-size:260% 260%!important;animation:prince-card-gradient 24s ease-in-out infinite,prince-card-float 10s ease-in-out infinite}
-#video-workspace{background:radial-gradient(ellipse at 8% 18%,rgba(14,165,233,.07),transparent 38%),radial-gradient(ellipse at 92% 78%,rgba(139,92,246,.07),transparent 42%)!important;background-size:180% 180%!important;animation:prince-canvas-flow 32s ease-in-out infinite}
-@media(prefers-reduced-motion:reduce){.gradio-container,#video-workspace,.gradio-container .panel,.gradio-container .tabitem,.gradio-container .accordion,#credit-wallet,#story-prompt,#output-video,#ad-rewards-panel .ad-rewards-card{animation:none!important;transform:none!important;transition:none!important;background-position:50% 50%!important}}
-@media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}#hero{padding:17px 4px 13px}#hero .brand-mark{width:min(215px,66vw)}#hero .developer-identity{max-width:96%;border-radius:16px;padding:9px 12px;gap:5px 8px;font-size:12px}#credit-wallet{padding:13px!important}}
-/* Authentication cards stay readable on desktop and stack naturally on phones. */
-#auth-panel{width:100%!important;min-width:0!important}
-#auth-panel-cards{width:100%!important;align-items:stretch!important;gap:16px!important}
-#login-card,#signup-card{min-width:0!important;padding:18px!important;border:1px solid #304563!important;border-radius:16px!important;background:linear-gradient(145deg,rgba(17,29,50,.98),rgba(18,25,45,.98))!important;box-shadow:0 14px 34px rgba(0,0,0,.22)!important}
-#login-card h2,#signup-card h2{margin-top:0!important;color:#f8fafc!important}
-#login-card button,#signup-card button{width:100%!important;min-height:46px!important;margin-top:8px!important}
-@media(max-width:640px){#auth-panel-cards{flex-direction:column!important}#login-card,#signup-card{width:100%!important}}
-
-/* Official, restrained brand system */
-.gradio-container{max-width:1040px!important;min-height:0!important;padding-bottom:28px!important}
-html,body{min-height:100%!important;background:#080d18!important}
-.gradio-container{background:linear-gradient(180deg,#0b1424 0%,#080d18 100%)!important;animation:none!important}
-#hero{max-width:880px;margin:14px auto 18px!important;padding:22px 24px 20px!important;border:1px solid #22334b;border-radius:20px;background:#101b2e;box-shadow:0 18px 48px rgba(0,0,0,.24)}
-#hero .brand-mark{width:min(210px,58vw)!important;margin-bottom:14px!important;filter:none!important}
-#hero .developer-identity{border-radius:12px!important;background:#14243a!important;border-color:#2a405c!important;box-shadow:none!important}
-#hero .brand-tagline{border-radius:8px!important;background:#0c1728!important;letter-spacing:.06em!important}
-#hero h1{font-size:clamp(1.65rem,4vw,2.55rem)!important;letter-spacing:-.035em!important}
-#hero p{font-size:14px!important}
-#auth-panel{max-width:480px!important;width:100%!important;margin:0 auto 28px!important;padding:22px!important;border:1px solid #263a55!important;border-radius:18px!important;background:#101b2e!important;box-shadow:0 20px 55px rgba(0,0,0,.28)!important}
-#auth-panel>div:first-child{text-align:center!important}
-#auth-panel h3{margin:0 0 5px!important;font-size:22px!important;letter-spacing:-.02em}
-#auth-panel p{font-size:13px!important;color:#aebed2!important}
-#auth-switcher{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;margin:16px 0 18px!important;padding:5px!important;border:1px solid #2a3b54!important;border-radius:12px!important;background:#0a1424!important}
-#auth-switcher button{min-height:42px!important;margin:0!important;border:1px solid transparent!important;box-shadow:none!important}
-#auth-switcher button.secondary{background:transparent!important;border-color:transparent!important;color:#aebed2!important}
-#login-card,#signup-card{width:100%!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;animation:none!important}
-#login-card input,#signup-card input{min-height:46px!important}
-#login-card button,#signup-card button{width:100%!important;min-height:48px!important;margin-top:14px!important}
-#auth-status{max-width:480px;margin:0 auto 14px!important}
-.gradio-container .block,.gradio-container .panel,.gradio-container .form,.gradio-container .tabitem,.gradio-container .accordion{box-shadow:none}
-#video-workspace{margin-top:20px!important}
+:root{color-scheme:dark;--bg:#080d18;--surface:#111b2d;--surface2:#16243a;--line:#293b55;--text:#f5f8ff;--muted:#aab9ce;--blue:#168bd2;--violet:#554ee8}
+html,body{margin:0!important;min-height:100%;background:var(--bg)!important;color:var(--text)!important}
+.gradio-container{max-width:1080px!important;min-height:100vh!important;padding:18px 16px 32px!important;background:radial-gradient(ellipse at 12% 0%,rgba(20,139,210,.12),transparent 34%),radial-gradient(ellipse at 90% 15%,rgba(85,78,232,.10),transparent 35%),var(--bg)!important;color:var(--text)!important}
+.gradio-container *{box-sizing:border-box}
+.gradio-container .prose,.gradio-container label,.gradio-container h1,.gradio-container h2,.gradio-container h3{color:var(--text)!important}
+.gradio-container p{color:var(--muted)}
+.gradio-container .block,.gradio-container .panel,.gradio-container .form,.gradio-container .tabitem,.gradio-container .accordion{background:var(--surface)!important;border:1px solid var(--line)!important;border-radius:14px!important;box-shadow:0 12px 30px rgba(0,0,0,.18)!important}
+.gradio-container input,.gradio-container textarea,.gradio-container select{background:#0b1424!important;color:var(--text)!important;border:1px solid #344761!important;border-radius:10px!important;min-height:46px}
+.gradio-container input::placeholder,.gradio-container textarea::placeholder{color:#8192aa!important}
+.gradio-container button{border-radius:10px!important;min-height:42px}
+.gradio-container button.primary,.gradio-container button[variant=primary]{background:linear-gradient(110deg,var(--blue),var(--violet))!important;border:0!important;color:#fff!important;font-weight:700!important}
+.gradio-container button.secondary,.gradio-container button[variant=secondary]{background:#17243a!important;border:1px solid #3a4e6b!important;color:#e7eef9!important}
+#hero{max-width:900px;margin:0 auto 20px!important;padding:22px 20px 20px!important;text-align:center;border:1px solid #263b58;border-radius:20px;background:linear-gradient(145deg,#101c30,#10172a)!important;box-shadow:0 18px 45px rgba(0,0,0,.22)}
+#hero .brand-mark{display:block;width:min(210px,58vw);height:auto;margin:0 auto 14px;filter:none!important}
+#hero .developer-identity{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:7px 11px;max-width:850px;margin:0 auto 12px;padding:9px 14px;border:1px solid #304866;border-radius:12px;background:#14243a;color:#e4edf9;font-size:13px;line-height:1.5}
+#hero .developer-identity .identity-role{color:#a8dfff;font-weight:700}
+#hero .developer-identity strong{color:#fff}
+#hero .developer-identity a{color:#a8dfff;text-decoration:none}
+#hero .brand-tagline{display:inline-flex;justify-content:center;flex-wrap:wrap;gap:7px;margin:0 auto 12px;padding:7px 12px;border:1px solid #2a3e5a;border-radius:8px;background:#0b1628;color:#b9d8f4;font-size:10px;font-weight:750;letter-spacing:.07em}
+#hero h1{font-size:clamp(1.7rem,4vw,2.7rem);line-height:1.15;margin:10px 0;background:linear-gradient(95deg,#fff,#8bd6ff 58%,#b8b7ff);-webkit-background-clip:text;background-clip:text;color:transparent!important}
+#hero p{max-width:620px;margin:8px auto 0;font-size:14px}
+#auth-status{max-width:520px;margin:0 auto 12px!important;text-align:center}
+#auth-panel{display:block!important;max-width:480px!important;width:100%!important;margin:0 auto 26px!important;padding:22px!important;border:1px solid #2b405e!important;border-radius:18px!important;background:linear-gradient(145deg,#111d31,#10182a)!important;box-shadow:0 18px 45px rgba(0,0,0,.26)!important}
+#auth-panel h3{text-align:center;font-size:22px;margin:0 0 4px!important}
+#auth-panel>div:first-child p{text-align:center;font-size:13px}
+#auth-switcher{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;margin:16px 0!important;padding:5px!important;border:1px solid #2a3d58!important;border-radius:12px!important;background:#0a1424!important}
+#auth-switcher button{width:100%!important;margin:0!important}
+#login-card,#signup-card{width:100%!important;min-width:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+#login-card button,#signup-card button{width:100%!important;min-height:48px!important;margin-top:12px!important}
+#account-panel{max-width:100%!important}
+#user-dashboard-header{align-items:center!important;gap:12px!important}
+#user-menu{width:auto!important;flex:0 0 auto!important;margin-left:auto!important}
+#credit-wallet{border:1px solid #365274!important;border-left:3px solid #38bdf8!important;border-radius:13px!important;padding:14px!important}
+#video-workspace{margin-top:20px!important;background:transparent!important;border:0!important;box-shadow:none!important}
+#story-prompt,#output-video{background:var(--surface)!important;border:1px solid var(--line)!important;border-radius:14px!important;padding:12px!important}
+#primary-generate{width:100%!important;min-height:50px!important}
+.adslot{min-height:52px;border:1px dashed #34445d;border-radius:10px;display:grid;place-items:center;color:#8292aa;background:#101a2b;margin:12px 0 18px;font-size:11px}
 @media(max-width:640px){
- .gradio-container{padding-left:12px!important;padding-right:12px!important}
- #hero{margin:8px auto 14px!important;padding:17px 13px!important;border-radius:16px!important}
- #hero .brand-mark{width:min(185px,58vw)!important}
- #hero .developer-identity{max-width:100%!important;border-radius:12px!important}
+ .gradio-container{padding:10px 12px 24px!important}
+ #hero{padding:17px 12px!important;margin-bottom:14px!important;border-radius:16px!important}
+ #hero .brand-mark{width:min(185px,58vw)}
+ #hero .developer-identity{border-radius:12px;font-size:12px;gap:5px 8px}
  #auth-panel{max-width:100%!important;padding:18px!important;margin-bottom:18px!important}
+ #user-dashboard-header{align-items:center!important}
 }
-
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
 LEGAL="""
@@ -497,10 +448,12 @@ def do_signup(email, password, confirm, referral_code, request: gr.Request):
             gr.update(visible=False), gr.update(visible=bool(ok)))
 
 def show_signup():
-    return gr.update(visible=False), gr.update(visible=True)
+    return (gr.update(visible=False), gr.update(visible=True),
+            gr.update(variant="secondary"), gr.update(variant="primary"))
 
 def show_login():
-    return gr.update(visible=True), gr.update(visible=False)
+    return (gr.update(visible=True), gr.update(visible=False),
+            gr.update(variant="primary"), gr.update(variant="secondary"))
 
 def refresh_wallet(auth_token, request: gr.Request):
     return wallet_dashboard(session_email(auth_token, request))
@@ -539,53 +492,53 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
             signup_referral = gr.Textbox(label="Referral code (optional)")
             signup_button = gr.Button("Create account", variant="primary")
             gr.Markdown("Use a separate password for this app. Never enter your Google password.")
-        with gr.Column(visible=False) as account_panel:
-            with gr.Row(elem_id="user-dashboard-header"):
-                with gr.Column(scale=8, elem_id="user-dashboard-title"):
-                    gr.Markdown("## PRINCE")
-                with gr.Column(scale=0, min_width=58):
-                    with gr.Accordion("⋮", open=False, elem_id="user-menu"):
-                        account_label = gr.Markdown()
-                        gr.Markdown("### Account & referrals")
-                        wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.", elem_id="credit-wallet")
-                        with gr.Accordion("Partner & rewards", open=False):
-                            ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None), elem_id="ad-rewards-panel")
-                        gr.Markdown("---")
-                        logout_button = gr.Button("Logout", variant="secondary")
-            with gr.Column(visible=False) as admin_entry:
-                gr.Markdown("---")
-                gr.Markdown("## ADMIN DASHBOARD · RESTRICTED")
-                gr.Markdown("Separate administrator area. Access requires the configured admin account and ADMIN_PASSKEY.")
-                admin_passkey = gr.Textbox(label="Admin passkey", type="password")
-                admin_unlock_button = gr.Button("Unlock admin wallet", variant="secondary")
-                admin_status = gr.Markdown("Admin panel is locked.")
-            with gr.Column(visible=False) as admin_panel:
-                gr.Markdown("## ADMIN-ONLY OVERVIEW & REVENUE LEDGER")
-                admin_wallet_view = gr.Markdown("Locked.")
-                with gr.Row():
-                    admin_target_email = gr.Textbox(label="Account email")
-                    admin_credit_amount = gr.Number(label="Credit adjustment (+/-)", precision=0)
-                admin_adjust_reason = gr.Textbox(label="Audit reason", max_lines=2)
-                admin_adjust_button = gr.Button("Apply promotional credit adjustment", variant="primary")
-                admin_adjust_status = gr.Markdown()
-                gr.Markdown("### Display-ad revenue ledger")
-                gr.Markdown("Enter gross figures from the external ad-network dashboard. This panel does not connect to the network or control its revenue share.")
-                with gr.Row():
-                    admin_revenue_amount = gr.Number(label="Reported gross revenue (₹)", precision=2)
-                    admin_revenue_source = gr.Textbox(label="Ad network / source", placeholder="Approved ad network")
-                    admin_revenue_period = gr.Textbox(label="Reporting period", placeholder="2026-12")
-                admin_revenue_note = gr.Textbox(label="Revenue note (optional)", max_lines=2)
-                admin_revenue_button = gr.Button("Log ad-network revenue", variant="primary")
-                admin_revenue_status = gr.Markdown()
-                admin_reinvest_toggle = gr.Checkbox(label="Enable proposed 50% scaling reserve (tracking only)", value=False)
-                admin_reinvest_button = gr.Button("Save reinvestment policy")
-                admin_reinvest_status = gr.Markdown()
-                gr.Markdown("### ₹200 demo milestone review (no payouts)")
-                admin_milestone_email = gr.Textbox(label="User account email for review")
-                admin_milestone_review_button = gr.Button("Mark milestone reviewed (demo only)")
-                admin_milestone_status = gr.Markdown()
-                admin_refresh_button = gr.Button("Refresh admin dashboard")
-                admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
+    with gr.Column(visible=False) as account_panel:
+        with gr.Row(elem_id="user-dashboard-header"):
+            with gr.Column(scale=8, elem_id="user-dashboard-title"):
+                gr.Markdown("## PRINCE")
+            with gr.Column(scale=0, min_width=58):
+                with gr.Accordion("⋮", open=False, elem_id="user-menu"):
+                    account_label = gr.Markdown()
+                    gr.Markdown("### Account & referrals")
+                    wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.", elem_id="credit-wallet")
+                    with gr.Accordion("Partner & rewards", open=False):
+                        ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None), elem_id="ad-rewards-panel")
+                    gr.Markdown("---")
+                    logout_button = gr.Button("Logout", variant="secondary")
+        with gr.Column(visible=False) as admin_entry:
+            gr.Markdown("---")
+            gr.Markdown("## ADMIN DASHBOARD · RESTRICTED")
+            gr.Markdown("Separate administrator area. Access requires the configured admin account and ADMIN_PASSKEY.")
+            admin_passkey = gr.Textbox(label="Admin passkey", type="password")
+            admin_unlock_button = gr.Button("Unlock admin wallet", variant="secondary")
+            admin_status = gr.Markdown("Admin panel is locked.")
+        with gr.Column(visible=False) as admin_panel:
+            gr.Markdown("## ADMIN-ONLY OVERVIEW & REVENUE LEDGER")
+            admin_wallet_view = gr.Markdown("Locked.")
+            with gr.Row():
+                admin_target_email = gr.Textbox(label="Account email")
+                admin_credit_amount = gr.Number(label="Credit adjustment (+/-)", precision=0)
+            admin_adjust_reason = gr.Textbox(label="Audit reason", max_lines=2)
+            admin_adjust_button = gr.Button("Apply promotional credit adjustment", variant="primary")
+            admin_adjust_status = gr.Markdown()
+            gr.Markdown("### Display-ad revenue ledger")
+            gr.Markdown("Enter gross figures from the external ad-network dashboard. This panel does not connect to the network or control its revenue share.")
+            with gr.Row():
+                admin_revenue_amount = gr.Number(label="Reported gross revenue (₹)", precision=2)
+                admin_revenue_source = gr.Textbox(label="Ad network / source", placeholder="Approved ad network")
+                admin_revenue_period = gr.Textbox(label="Reporting period", placeholder="2026-12")
+            admin_revenue_note = gr.Textbox(label="Revenue note (optional)", max_lines=2)
+            admin_revenue_button = gr.Button("Log ad-network revenue", variant="primary")
+            admin_revenue_status = gr.Markdown()
+            admin_reinvest_toggle = gr.Checkbox(label="Enable proposed 50% scaling reserve (tracking only)", value=False)
+            admin_reinvest_button = gr.Button("Save reinvestment policy")
+            admin_reinvest_status = gr.Markdown()
+            gr.Markdown("### ₹200 demo milestone review (no payouts)")
+            admin_milestone_email = gr.Textbox(label="User account email for review")
+            admin_milestone_review_button = gr.Button("Mark milestone reviewed (demo only)")
+            admin_milestone_status = gr.Markdown()
+            admin_refresh_button = gr.Button("Refresh admin dashboard")
+            admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
     with gr.Column(visible=False, elem_id="video-workspace") as workspace_panel:
         with gr.Row():
             with gr.Column():
@@ -601,8 +554,8 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     # Branding is shown once in the top hero card; no duplicate footer.
     zerogpu_compatibility_button = gr.Button(visible=False)
 
-    auth_login_tab.click(show_login, inputs=[], outputs=[login_card, signup_card], queue=False)
-    auth_signup_tab.click(show_signup, inputs=[], outputs=[login_card, signup_card], queue=False)
+    auth_login_tab.click(show_login, inputs=[], outputs=[login_card, signup_card, auth_login_tab, auth_signup_tab], queue=False)
+    auth_signup_tab.click(show_signup, inputs=[], outputs=[login_card, signup_card, auth_login_tab, auth_signup_tab], queue=False)
 
     # Give immediate visible feedback on tap, then run authentication through
     # Gradio's normal queue so callback failures are surfaced consistently.
@@ -610,9 +563,10 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
         do_login, [login_email, login_password],
         [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel]
     )
-    signup_button.click(do_signup, [signup_email, signup_password, signup_confirm, signup_referral],
-        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel],
-        queue=False)
+    signup_button.click(lambda: "Creating your account securely…", inputs=[], outputs=[auth_status], queue=False).then(
+        do_signup, [signup_email, signup_password, signup_confirm, signup_referral],
+        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel]
+    )
     logout_button.click(do_logout, [auth_token],
         [auth_token, auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status, workspace_panel])
     go.click(create_video, [story, style, ratio, auth_token], [status, video, live],
