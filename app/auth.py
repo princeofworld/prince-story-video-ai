@@ -7,7 +7,7 @@ from contextlib import closing
 from app.database import connect, IntegrityError, Error
 
 ITERATIONS = 310_000
-EMAIL_RE = re.compile(r"^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 def _connect():
