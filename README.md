@@ -6,6 +6,8 @@ colorTo: purple
 sdk: gradio
 app_file: app.py
 python_version: "3.10"
+suggested_hardware: cpu-basic
+suggested_storage: small
 pinned: false
 ---
 
@@ -27,7 +29,7 @@ The local fallback is animated scene-card footage, not photorealistic AI video. 
 Default daily limit is 3 generations per IP, reset at 00:00 UTC. Default free-Space concurrency is 1. IP addresses are SHA-256 hashed before quota storage. Quota DB uses /data when persistent Space storage exists; otherwise counters can reset on Space restart. Free hardware can be slow and availability is not guaranteed.
 
 ## Hugging Face native setup
-This repository uses the Gradio SDK and root app.py. System packages in packages.txt include ffmpeg and espeak-ng.
+This repository uses the Gradio SDK and root app.py. The recommended hardware is standard CPU (`cpu-basic`); no paid GPU is required. A never-invoked `@spaces.GPU` compatibility hook satisfies ZeroGPU startup validation if the Space is temporarily configured on ZeroGPU, while all actual generation remains CPU-only. System packages in packages.txt include ffmpeg and espeak-ng.
 
 ## GitHub sync
 The workflow .github/workflows/sync-huggingface.yml pushes main to https://huggingface.co/spaces/PrinceCreateAI/prince-story-video-ai when GitHub Actions secret HF_TOKEN is configured with write access to that Space. Without the secret, validation runs and the sync step safely skips.
