@@ -15,7 +15,7 @@ def _zerogpu_startup_compatibility_probe():
 from app.pipeline import WORK, generate_video
 from app.auth import create_account, login
 from app.wallet import register_new_user, reserve_video, refund_video, wallet_summary, referral_count
-from app.ad_rewards import WITHDRAWAL_MILESTONE_COINS, milestone_status
+from app.ad_rewards import WITHDRAWAL_MILESTONE_COINS
 from app.admin_wallet import (
     overview as admin_wallet_overview, adjust_credits as admin_adjust_credits,
     log_ad_revenue as admin_log_ad_revenue,
