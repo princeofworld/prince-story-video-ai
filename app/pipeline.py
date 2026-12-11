@@ -116,8 +116,19 @@ def provider_clip(scene, path: Path, seconds: float, ratio: str, style: str):
     key = os.getenv("VIDEO_API_KEY", "").strip()
     if not endpoint or not key:
         return False
+    mode = os.getenv("VIDEO_API_MODE", "text-to-video").strip().lower()
+    if mode not in {"text-to-video", "image-to-video"}:
+        mode = "text-to-video"
+    image_url = str(scene.get("image_url") or os.getenv("VIDEO_API_IMAGE_URL", "")).strip()
+    if mode == "image-to-video" and not image_url:
+        raise RuntimeError("Image-to-video selected but VIDEO_API_IMAGE_URL is not configured")
     payload = {"prompt": scene["prompt"], "duration": seconds,
-               "aspect_ratio": ratio, "style": style}
+               "aspect_ratio": ratio, "style": style, "mode": mode}
+    if mode == "image-to-video":
+        payload["image_url"] = image_url
+    prompt_field = os.getenv("VIDEO_API_PROMPT_FIELD", "prompt").strip() or "prompt"
+    if prompt_field != "prompt":
+        payload[prompt_field] = payload.pop("prompt")
     req = Request(endpoint, data=json.dumps(payload).encode("utf-8"),
                   headers={"Authorization": "Bearer " + key,
                            "Content-Type": "application/json"}, method="POST")
@@ -212,7 +223,12 @@ def generate_video(job_id, story, style, ratio, duration, update):
                        scene_status={"index": i + 1, "status": "generating"})
                 raw = folder / f"raw-{i + 1:02d}.mp4"
                 normalized = folder / f"scene-{i + 1:02d}.mp4"
-                if not provider_clip(scene, raw, seconds, ratio, style):
+                try:
+                    used_provider = provider_clip(scene, raw, seconds, ratio, style)
+                except Exception:
+                    # Provider errors, quota/rate limits, or malformed responses fall back locally.
+                    used_provider = False
+                if not used_provider:
                     make_local_clip(scene, raw, seconds, width, height, i + 1)
                 run(["ffmpeg", "-y", "-i", str(raw), "-t", str(seconds),
                      "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
