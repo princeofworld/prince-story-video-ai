@@ -18,19 +18,49 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-dejavu-core
       - name: Install Python dependencies
         run: pip install -r requirements.txt
-      - name: Compile and import the native Gradio app
+      - name: Import Gradio app and run a short end-to-end render
         run: |
           python -m py_compile app.py app/__init__.py app/pipeline.py
           python - <<'PY'
+          import asyncio
           import importlib.util
+          import shutil
+          import subprocess
+          import uuid
           from pathlib import Path
-          from app.pipeline import split_story, generate_video
+          import app.pipeline as pipeline
+
           spec = importlib.util.spec_from_file_location("prince_space_entry", Path("app.py"))
           module = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(module)
-          assert len(split_story("A young explorer finds a hidden city beneath the desert.", "Cinematic")) >= 6
           assert hasattr(module, "demo")
-          print("Gradio entry point and pipeline imports passed.")
+          scenes = pipeline.split_story(
+              "A young explorer finds a hidden city beneath the desert. "
+              "A friendly guide shows the ancient gardens. They return home with hope.",
+              "Cinematic",
+          )
+          assert 6 <= len(scenes) <= 8
+
+          def no_network_tts(*args, **kwargs):
+              raise RuntimeError("CI forces offline eSpeak fallback")
+          pipeline.asyncio.run = no_network_tts
+          job = "ci-smoke-" + uuid.uuid4().hex
+          pipeline.generate_video(
+              job,
+              "A young explorer finds a hidden city beneath the desert. "
+              "A friendly guide shows the ancient gardens. They return home with hope.",
+              "Cinematic", "16:9", 4, lambda **kwargs: None,
+          )
+          output = pipeline.WORK / job / "final.mp4"
+          assert output.is_file() and output.stat().st_size > 1000
+          probe = subprocess.check_output([
+              "ffprobe", "-v", "error", "-show_entries", "format=duration",
+              "-of", "default=noprint_wrappers=1:nokey=1", str(output)
+          ], text=True).strip()
+          duration = float(probe)
+          assert 3.0 <= duration <= 5.0, duration
+          shutil.rmtree(pipeline.WORK / job, ignore_errors=True)
+          print(f"Gradio app and offline FFmpeg render passed ({duration:.2f}s).")
           PY
       - name: Build Docker deployment
         run: docker build -t prince-story-video-ai .
