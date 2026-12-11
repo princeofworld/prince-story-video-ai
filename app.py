@@ -175,11 +175,17 @@ def create_video(story,style,ratio,request:gr.Request):
 
 CSS="""
 .gradio-container{max-width:1120px!important;background:#080d18!important;color:#f4f7ff!important}
-#hero{text-align:center;padding:24px 8px}
-#hero h1{font-size:clamp(2rem,5vw,3.4rem);background:linear-gradient(90deg,#82b3ff,#73e0d8);-webkit-background-clip:text;color:transparent}
-#hero p{color:#9aaac1}
-.adslot{min-height:70px;border:1px dashed #34445d;border-radius:10px;display:grid;place-items:center;color:#7587a1;margin:12px 0 22px;font-size:11px}
-footer{text-align:center;color:#8494ad;padding:24px}
+#hero{text-align:center;padding:22px 8px 18px}
+#hero .brand-mark{display:block;width:min(270px,72vw);height:auto;margin:0 auto 12px}
+#hero h1{font-size:clamp(1.85rem,5vw,3.2rem);line-height:1.12;margin:8px 0;background:linear-gradient(90deg,#82b3ff,#73e0d8);-webkit-background-clip:text;color:transparent}
+#hero p{color:#9aaac1;margin:8px auto 0;max-width:620px}
+.adslot{min-height:58px;border:1px dashed #34445d;border-radius:10px;display:grid;place-items:center;color:#7587a1;margin:12px 0 22px;font-size:11px}
+#developer-footer{border-top:1px solid #26354b;margin-top:26px;padding:22px 12px 28px;text-align:center;color:#9aaac1}
+#developer-footer .footer-brand{font-weight:800;letter-spacing:3px;color:#eaf2ff;font-size:15px;margin-bottom:8px}
+#developer-footer .contact-row{display:flex;justify-content:center;align-items:center;gap:10px 22px;flex-wrap:wrap;font-size:14px}
+#developer-footer a{color:#8fc5ff;text-decoration:none}
+#developer-footer a:hover{text-decoration:underline}
+@media(max-width:600px){#hero{padding:16px 4px 12px}#hero .brand-mark{width:min(220px,68vw)}#developer-footer{padding:18px 8px 24px}#developer-footer .contact-row{flex-direction:column;gap:8px}}
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
 LEGAL="""
@@ -187,10 +193,10 @@ LEGAL="""
 <h3>FAQ</h3><p><b>Is it free?</b> Local animated scene cards, narration and FFmpeg fallback require no paid AI API. <b>Photorealistic?</b> No, fallback is animated scene-card video. <b>Limit?</b> Three videos per IP per UTC day by default. <b>Storage?</b> Temporary files are cleaned; finished MP4s expire after the configured retention period.</p>
 <h3>Privacy Policy</h3><p>Stories are processed to create videos and may be sent to AI providers configured by the operator. Do not submit sensitive personal data. A one-way IP hash and UTC date are stored for daily quota enforcement. Hosting providers may retain infrastructure logs. Generated videos are temporary and automatically deleted according to the retention setting.</p>
 <h3>Terms of Use</h3><p>Submit only content you have permission to use. Do not submit unlawful, infringing, abusive or privacy-invasive material. Outputs may be imperfect; review before sharing. Availability and third-party quotas are not guaranteed. The service may limit requests to protect capacity.</p>
-<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><footer>PRINCE STORY VIDEO AI · WEB ONLY · NO MOBILE APP OR APK</footer>
+<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>
 """
 with gr.Blocks(title="Prince Story Video AI") as demo:
-    gr.HTML("<div id='hero'><div>PRINCE · STORY STUDIO</div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>")
+    gr.HTML("""<div id='hero'><svg class='brand-mark' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 88' role='img' aria-label='PRINCE logo'><defs><linearGradient id='prince-brand-gradient' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#8ab8ff'/><stop offset='1' stop-color='#65e0d1'/></linearGradient></defs><g fill='none' stroke='url(#prince-brand-gradient)' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'><path d='M18 28 37 43 55 17 73 43 92 28 84 58H26Z'/><path d='M30 68H80'/></g><text x='108' y='57' fill='#f4f7ff' font-family='Arial,Helvetica,sans-serif' font-size='43' font-weight='800' letter-spacing='5'>PRINCE</text></svg><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
     gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
     with gr.Row():
         with gr.Column():
@@ -206,6 +212,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     zerogpu_compatibility_button.click(_zerogpu_startup_compatibility_probe,inputs=[],outputs=[])
     gr.HTML(HOW)
     with gr.Accordion("Examples · FAQ · Privacy · Terms",open=False): gr.HTML(LEGAL)
+    gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div class='contact-row'><span>Mobile: <a href='tel:7842374273'>7842374273</a></span><span>Instagram: <a href='https://www.instagram.com/princeurfsmart/' target='_blank' rel='noopener noreferrer'>@princeurfsmart</a></span></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
 
 if __name__=="__main__":
     demo.queue(default_concurrency_limit=MAX_ACTIVE,max_size=8).launch(server_name="0.0.0.0",server_port=int(os.getenv("PORT","7860")),show_error=False,theme=gr.themes.Soft(primary_hue="blue",neutral_hue="slate"),css=CSS)
