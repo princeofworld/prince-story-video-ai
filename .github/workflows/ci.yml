@@ -20,7 +20,7 @@ jobs:
         run: pip install -r requirements.txt "gradio[oauth,mcp]==6.33.0" "spaces==0.52.1"
       - name: Import Gradio app and run a short end-to-end render
         run: |
-          python -m py_compile app.py app/__init__.py app/auth.py app/wallet.py app/ad_rewards.py app/admin_wallet.py app/pipeline.py
+          python -m py_compile app.py app/__init__.py app/database.py app/auth.py app/wallet.py app/ad_rewards.py app/admin_wallet.py app/pipeline.py
           python - <<'PY'
           import asyncio
           import importlib.util
@@ -40,6 +40,18 @@ jobs:
           import app.wallet as wallet
           with tempfile.TemporaryDirectory() as wallet_dir:
               os.environ["AUTH_DB_PATH"] = str(Path(wallet_dir) / "wallet-test.sqlite3")
+              # Verify account passwords are hashed.
+              import app.auth as auth
+              ok, message = auth.create_account("inviter@example.com", "SafeTestPass123!", "SafeTestPass123!")
+              assert ok, message
+              with auth._connect() as auth_db:
+                  stored_hash, stored_salt = auth_db.execute(
+                      "SELECT password_hash,salt FROM users WHERE email=?",
+                      ("inviter@example.com",),
+                  ).fetchone()
+                  assert stored_hash != "SafeTestPass123!" and len(stored_salt) >= 32
+              assert auth.login("inviter@example.com", "SafeTestPass123!")[0]
+              assert not auth.login("inviter@example.com", "wrong-password")[0]
               wallet.register_new_user("inviter@example.com")
               inviter_balance, inviter_code = wallet.wallet_summary("inviter@example.com")
               assert inviter_balance == 20
@@ -84,6 +96,7 @@ jobs:
               second_started = ad_rewards.time.time()
               with patch.object(ad_rewards.time, "time", return_value=second_started + 16):
                   assert ad_rewards.claim_completed_preview("friend@example.com", second_preview) == 2
+              assert len(ad_rewards.reward_history("friend@example.com")) == 2
               # Admin wallet adjustments are audited and cannot create negative balances.
               import app.admin_wallet as admin_wallet
               assert admin_wallet.overview()["users"] == 2
@@ -94,7 +107,14 @@ jobs:
                   raise AssertionError("Admin adjustment must not create a negative balance")
               except ValueError:
                   pass
-              del os.environ["AUTH_DB_PATH"]
+              # Optional DATABASE_URL can select a separate persistent SQLite database.
+              db_url_path = Path(wallet_dir) / "url-selected.sqlite3"
+              os.environ.pop("AUTH_DB_PATH", None)
+              os.environ["DATABASE_URL"] = "sqlite:///" + str(db_url_path)
+              ok, message = auth.create_account("urluser@example.com", "UrlTestPassword123!", "UrlTestPassword123!")
+              assert ok, message
+              assert db_url_path.is_file()
+              os.environ.pop("DATABASE_URL", None)
           scenes = pipeline.split_story(
               "A young explorer finds a hidden city beneath the desert. "
               "A friendly guide shows the ancient gardens. They return home with hope.",
