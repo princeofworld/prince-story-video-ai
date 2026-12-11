@@ -63,6 +63,7 @@ jobs:
               assert wallet.wallet_summary("friend@example.com")[0] == 0
 
               # Demo ad rewards require the full server-measured preview and are one-time.
+              from unittest.mock import patch
               import app.ad_rewards as ad_rewards
               preview_id = ad_rewards.start_preview("friend@example.com")
               started = ad_rewards.time.time()
