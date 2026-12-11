@@ -133,6 +133,16 @@ jobs:
               assert admin_wallet.overview()["users"] == 2
               assert admin_wallet.adjust_credits("prince@example.com", "friend@example.com", 5, "CI admin test") == 5
               assert admin_wallet.overview()["credits"] == 45
+              with admin_wallet._connect() as milestone_db:
+                  milestone_db.execute("UPDATE ad_reward_wallets SET coins=200 WHERE email=?", ("friend@example.com",))
+                  milestone_db.commit()
+              assert admin_wallet.milestone_status("friend@example.com").startswith("Milestone reached")
+              assert admin_wallet.review_milestone("prince@example.com", "friend@example.com").startswith("Milestone reviewed")
+              assert admin_wallet.milestone_status("friend@example.com") == "Milestone reviewed (demo only; no payout)"
+              assert admin_wallet.log_ad_revenue("prince@example.com", "CI ad network", "2026-12", "123.45", "CI ledger test") == 12345
+              assert admin_wallet.overview()["gross_revenue_paise"] == 12345
+              assert admin_wallet.set_reinvestment_policy("prince@example.com", True)
+              assert admin_wallet.overview()["reinvestment_reserve_paise"] == 6172
               try:
                   admin_wallet.adjust_credits("prince@example.com", "friend@example.com", -999, "negative balance test")
                   raise AssertionError("Admin adjustment must not create a negative balance")
@@ -182,7 +192,7 @@ jobs:
           import tempfile
           with tempfile.TemporaryDirectory() as render_dir:
               frame = Path(render_dir) / "mesh-scene.png"
-              pipeline.make_3d_scene_image({"prompt": "A character explores an ancient castle in a forest"}, frame, 640, 360, 1)
+              pipeline.make_3d_scene_image({"prompt": "A character explores an ancient castle in a forest"}, frame, 640, 360, 1, use_image_providers=False)
               assert frame.is_file() and frame.stat().st_size > 5000
               with Image.open(frame) as rendered:
                   assert rendered.size == (640, 360)
