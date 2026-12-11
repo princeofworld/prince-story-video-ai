@@ -14,6 +14,7 @@ def _zerogpu_startup_compatibility_probe():
     return True
 from app.pipeline import WORK, generate_video
 from app.auth import create_account, login
+from app.wallet import register_new_user, reserve_video, refund_video, wallet_summary, referral_count
 
 LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
 MAX_ACTIVE=max(1,int(os.getenv("MAX_CONCURRENT_JOBS","1")))
@@ -112,18 +113,19 @@ def create_video(story,style,ratio,user_email,request:gr.Request):
         yield "Enter at least 10 characters of story text.",None,""
         return
     ip=ip_for(request)
-    try:
-        remaining=reserve(ip)
-    except ValueError as exc:
-        yield "⛔ "+str(exc),None,""
-        return
     with LOCK:
         if ACTIVE>=MAX_ACTIVE:
-            refund(ip)
-            yield "⏳ Free Space is busy. Retry shortly; your quota was not charged.",None,""
+            yield "⏳ Free Space is busy. Retry shortly; no credits were charged.",None,""
             return
         ACTIVE+=1
     job=uuid.uuid4().hex
+    try:
+        reservation, charged = reserve_video(user_email, job)
+    except ValueError as exc:
+        with LOCK:
+            ACTIVE=max(0,ACTIVE-1)
+        yield "⛔ "+str(exc),None,""
+        return
     started_at=time.monotonic()
     events=queue.Queue()
     result={}
@@ -153,7 +155,8 @@ def create_video(story,style,ratio,user_email,request:gr.Request):
             events.put(None)
 
     threading.Thread(target=worker,daemon=True).start()
-    yield f"**Accepted · {remaining} of {LIMIT} daily videos remaining**\n\nCreating 6–8 scenes (~40 seconds)…",None,live_readout(started_at)
+    allowance = "today’s free video" if reservation == "daily_free" else f"{charged} credits charged"
+    yield f"**Accepted · {allowance}**\n\nCreating 6–8 scenes (~40 seconds)…",None,live_readout(started_at)
     latest_stage="Starting"
     latest_progress=0
     latest_message="Preparing the render…"
@@ -173,7 +176,8 @@ def create_video(story,style,ratio,user_email,request:gr.Request):
         yield status,None,live_readout(started_at,message="Live render status updates every second.")
 
     if result.get("error"):
-        yield "❌ "+result["error"]+"\n\nOptional image-provider errors automatically fall back to the built-in CPU 3D mesh renderer.",None,live_readout(started_at,"Failed")
+        refund_video(user_email, job, reservation)
+        yield "❌ "+result["error"]+"\n\nYour video allowance/credits were refunded. Optional image-provider errors automatically fall back to the built-in CPU 3D mesh renderer.",None,live_readout(started_at,"Failed")
     else:
         yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. Temporary processing files were cleaned.",result["path"],live_readout(started_at,"Completed")
 
@@ -201,13 +205,30 @@ LEGAL="""
 <h3>Terms of Use</h3><p>Submit only content you have permission to use. Do not submit unlawful, infringing, abusive or privacy-invasive material. Outputs may be imperfect; review before sharing. Availability and third-party quotas are not guaranteed. The service may limit requests to protect capacity.</p>
 <div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>
 """
+def wallet_dashboard(email):
+    if not email:
+        return "Wallet: login required."
+    balance, code = wallet_summary(email)
+    invited = referral_count(email)
+    return (f"### Your wallet\n**Balance:** {balance} credits\n\n"
+            f"**Your referral code:** {code}\n\n"
+            f"**Successful referrals:** {invited} · Each eligible referral adds 20 credits.\n\n"
+            "Daily allowance: 1 free video. Further videos cost 20 credits; failed renders are refunded.\n\n"
+            "**Important:** Credits are in-app promotional points only. They are not rupees, cannot currently be withdrawn, and no UPI payout is enabled.")
+
 def do_login(email, password):
     ok, message = login(email, password)
-    return message, (email or "").strip().lower() if ok else None, gr.update(visible=not ok), gr.update(visible=False), gr.update(visible=ok)
+    normalized = (email or "").strip().lower() if ok else None
+    if ok:
+        wallet_summary(normalized)
+    return message, normalized, gr.update(visible=not ok), gr.update(visible=False), gr.update(visible=ok), wallet_dashboard(normalized)
 
-def do_signup(email, password, confirm):
+def do_signup(email, password, confirm, referral_code):
     ok, message = create_account(email, password, confirm)
-    return message, (email or "").strip().lower() if ok else None, gr.update(visible=not ok), gr.update(visible=False), gr.update(visible=ok)
+    normalized = (email or "").strip().lower() if ok else None
+    if ok:
+        register_new_user(normalized, referral_code)
+    return message, normalized, gr.update(visible=not ok), gr.update(visible=False), gr.update(visible=ok), wallet_dashboard(normalized)
 
 def show_signup():
     return gr.update(visible=False), gr.update(visible=True)
@@ -232,11 +253,13 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
         signup_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
         signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
         signup_confirm = gr.Textbox(label="Confirm password", type="password")
+        signup_referral = gr.Textbox(label="Referral code (optional)", placeholder="Enter friend's referral code")
         signup_button = gr.Button("Create account", variant="primary")
         login_link = gr.Button("Already have an account? Login")
     with gr.Column(visible=False) as generator_panel:
         gr.Row()
         logout_button = gr.Button("Logout", variant="secondary")
+        wallet_info = gr.Markdown("Wallet loading…")
         gr.HTML(f"""<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
         gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
         with gr.Row():
@@ -245,16 +268,16 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 style=gr.Dropdown(["Cinematic","Realistic","Anime","3D"],value="Cinematic",label="Visual style")
                 ratio=gr.Radio(["16:9","9:16"],value="16:9",label="Aspect ratio")
                 go=gr.Button("✦ Generate my 40-second video",variant="primary")
-                status=gr.Markdown("Ready · Free local fallback available · Daily limit: 3 videos per IP.")
+                status=gr.Markdown("Ready · 1 free video per account each UTC day · 20 credits per additional video.")
                 live=gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
             with gr.Column(): video=gr.Video(label="Your finished MP4",format="mp4")
         gr.HTML(HOW)
         with gr.Accordion("Examples · FAQ · Privacy · Terms",open=False): gr.HTML(LEGAL)
         gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div class='contact-row'><span>Mobile: <a href='tel:7842374273'>7842374273</a></span><span>Instagram: <a href='https://www.instagram.com/princeurfsmart/' target='_blank' rel='noopener noreferrer'>@princeurfsmart</a></span></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
         zerogpu_compatibility_button=gr.Button(visible=False)
-    go.click(create_video,[story,style,ratio,user_session],[status,video,live],concurrency_limit=MAX_ACTIVE)
-    login_button.click(do_login,[login_email,login_password],[auth_status,user_session,login_panel,signup_panel,generator_panel])
-    signup_button.click(do_signup,[signup_email,signup_password,signup_confirm],[auth_status,user_session,login_panel,signup_panel,generator_panel])
+    go.click(create_video,[story,style,ratio,user_session],[status,video,live],concurrency_limit=MAX_ACTIVE).then(wallet_dashboard,[user_session],[wallet_info])
+    login_button.click(do_login,[login_email,login_password],[auth_status,user_session,login_panel,signup_panel,generator_panel,wallet_info])
+    signup_button.click(do_signup,[signup_email,signup_password,signup_confirm,signup_referral],[auth_status,user_session,login_panel,signup_panel,generator_panel,wallet_info])
     signup_link.click(show_signup,[],[login_panel,signup_panel])
     login_link.click(show_login,[],[login_panel,signup_panel])
     logout_button.click(do_logout,[],[user_session,login_panel,generator_panel,auth_status])
