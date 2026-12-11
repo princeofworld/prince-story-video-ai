@@ -28,12 +28,15 @@ The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching
 
 ## Accounts and login
 - Users can create an account with an email address (including Gmail) and a separate password for this app.
+- New accounts receive 20 in-app credits. A valid one-time referral code awards the referrer 20 additional credits.
 - Passwords are stored only as salted PBKDF2-HMAC-SHA256 hashes; raw passwords are never stored.
 - Never enter a Google/Gmail account password into this app. A Gmail address is only used as the account email; Google Sign-In requires a separate official OAuth integration and configured credentials.
 - Account records use persistent `/data` storage when available, otherwise local Space storage.
 
 ## Usage limits and live status
-- Default daily limit: 3 videos per IP, reset at 00:00 UTC.
+- Each account receives one free video per UTC day. Additional videos cost 20 in-app credits; failed renders are refunded.
+- The wallet shows the user's balance, personal referral code and successful referral count. Referral rewards are one-time per newly registered account.
+- Credits are promotional in-app points, not cash or a guaranteed rupee balance. Cash/UPI withdrawal is not enabled; do not advertise credits as redeemable money.
 - Default concurrent renders: 1.
 - IP addresses are SHA-256 hashed before quota storage.
 - The live panel shows elapsed time, distinct active users, active rendering jobs and a configurable maximum-time target. The target is an estimate, not a guaranteed deadline.
