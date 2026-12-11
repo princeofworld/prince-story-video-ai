@@ -4,8 +4,13 @@ import re
 import sqlite3
 from pathlib import Path
 
-IntegrityError = sqlite3.IntegrityError
-Error = sqlite3.Error
+try:
+    import psycopg
+    IntegrityError = (sqlite3.IntegrityError, psycopg.IntegrityError)
+    DB_ERRORS = (sqlite3.Error, psycopg.Error)
+except ImportError:
+    IntegrityError = sqlite3.IntegrityError
+    DB_ERRORS = (sqlite3.Error,)
 
 
 def _sqlite_path():
