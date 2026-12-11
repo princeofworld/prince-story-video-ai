@@ -492,7 +492,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
             signup_referral = gr.Textbox(label="Referral code (optional)")
             signup_button = gr.Button("Create account", variant="primary")
             gr.Markdown("Use a separate password for this app. Never enter your Google password.")
-    with gr.Column(visible=False) as account_panel:
+    with gr.Column(visible=False, elem_id="account-panel") as account_panel:
         with gr.Row(elem_id="user-dashboard-header"):
             with gr.Column(scale=8, elem_id="user-dashboard-title"):
                 gr.Markdown("## PRINCE")
