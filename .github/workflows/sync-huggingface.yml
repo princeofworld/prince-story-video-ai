@@ -14,7 +14,7 @@ jobs:
           fetch-depth: 0
       - name: Validate Gradio app
         run: |
-          python -m py_compile app.py app/__init__.py app/pipeline.py
+          python -m py_compile app.py app/__init__.py app/database.py app/auth.py app/wallet.py app/ad_rewards.py app/admin_wallet.py app/pipeline.py
           test -f requirements.txt
           test -f packages.txt
       - name: Push main to Hugging Face
