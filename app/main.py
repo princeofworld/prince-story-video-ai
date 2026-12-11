@@ -1,4 +1,5 @@
 import hashlib
+from contextlib import contextmanager
 import os
 import sqlite3
 import threading
@@ -37,11 +38,15 @@ class GenerateRequest(BaseModel):
     duration: int = Field(default=40, ge=30, le=50)
 
 
+@contextmanager
 def db():
     conn = sqlite3.connect(DB_PATH, timeout=15)
-    conn.execute("PRAGMA busy_timeout=15000")
-    conn.execute("CREATE TABLE IF NOT EXISTS daily_usage (day TEXT NOT NULL, ip_hash TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, ip_hash))")
-    return conn
+    try:
+        conn.execute("PRAGMA busy_timeout=15000")
+        conn.execute("CREATE TABLE IF NOT EXISTS daily_usage (day TEXT NOT NULL, ip_hash TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, ip_hash))")
+        yield conn
+    finally:
+        conn.close()
 
 
 def client_ip(request: Request) -> str:
@@ -126,6 +131,21 @@ def run_job(job_id, req, quota):
             ACTIVE = max(0, ACTIVE - 1)
             if job_id in JOBS:
                 JOBS[job_id]["quota"] = quota
+
+
+def cleanup_loop():
+    while True:
+        time.sleep(900)
+        try:
+            cleanup_outputs()
+        except Exception:
+            # Cleanup is best-effort and must never interrupt request handling.
+            pass
+
+
+@app.on_event("startup")
+def start_cleanup_worker():
+    threading.Thread(target=cleanup_loop, daemon=True, name="output-cleanup").start()
 
 
 @app.get("/api/health")
