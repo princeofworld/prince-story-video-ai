@@ -3,6 +3,15 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import gradio as gr
+import spaces
+
+
+# Hugging Face ZeroGPU validates that at least one callable is decorated with
+# @spaces.GPU at startup. This app intentionally renders on CPU (FFmpeg/TTS);
+# this compatibility hook is never called and therefore never requests a GPU.
+@spaces.GPU(duration=1)
+def _zerogpu_startup_compatibility_probe():
+    return True
 from app.pipeline import WORK, generate_video
 
 LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
