@@ -71,7 +71,7 @@ jobs:
               job,
               "A young explorer finds a hidden city beneath the desert. "
               "A friendly guide shows the ancient gardens. They return home with hope.",
-              "Cinematic", "16:9", 4, lambda **kwargs: None,
+              "3D", "16:9", 4, lambda **kwargs: None,
           )
           output = pipeline.WORK / job / "final.mp4"
           assert output.is_file() and output.stat().st_size > 1000
