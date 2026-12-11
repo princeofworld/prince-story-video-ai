@@ -20,7 +20,7 @@ jobs:
         run: pip install -r requirements.txt "gradio[oauth,mcp]==6.33.0" "spaces==0.52.1"
       - name: Import Gradio app and run a short end-to-end render
         run: |
-          python -m py_compile app.py app/__init__.py app/auth.py app/wallet.py app/pipeline.py
+          python -m py_compile app.py app/__init__.py app/auth.py app/wallet.py app/ad_rewards.py app/pipeline.py
           python - <<'PY'
           import asyncio
           import importlib.util
@@ -61,6 +61,28 @@ jobs:
               except ValueError:
                   pass
               assert wallet.wallet_summary("friend@example.com")[0] == 0
+
+              # Demo ad rewards require the full server-measured preview and are one-time.
+              import app.ad_rewards as ad_rewards
+              preview_id = ad_rewards.start_preview("friend@example.com")
+              started = ad_rewards.time.time()
+              with patch.object(ad_rewards.time, "time", return_value=started + 14):
+                  try:
+                      ad_rewards.claim_completed_preview("friend@example.com", preview_id)
+                      raise AssertionError("Incomplete ad preview must not earn a coin")
+                  except ValueError:
+                      pass
+              with patch.object(ad_rewards.time, "time", return_value=started + 16):
+                  assert ad_rewards.claim_completed_preview("friend@example.com", preview_id) == 1
+                  try:
+                      ad_rewards.claim_completed_preview("friend@example.com", preview_id)
+                      raise AssertionError("Ad preview reward must be one-time")
+                  except ValueError:
+                      pass
+              second_preview = ad_rewards.start_preview("friend@example.com")
+              second_started = ad_rewards.time.time()
+              with patch.object(ad_rewards.time, "time", return_value=second_started + 16):
+                  assert ad_rewards.claim_completed_preview("friend@example.com", second_preview) == 2
               del os.environ["AUTH_DB_PATH"]
           scenes = pipeline.split_story(
               "A young explorer finds a hidden city beneath the desert. "
