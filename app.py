@@ -227,7 +227,12 @@ html,body{margin:0!important;min-height:100%;background:var(--bg)!important;colo
 #hero .brand-tagline{display:inline-flex;justify-content:center;flex-wrap:wrap;gap:7px;margin:0 auto 12px;padding:7px 12px;border:1px solid #2a3e5a;border-radius:8px;background:#0b1628;color:#b9d8f4;font-size:10px;font-weight:750;letter-spacing:.07em}
 #hero h1{font-size:clamp(1.7rem,4vw,2.7rem);line-height:1.15;margin:10px 0;background:linear-gradient(95deg,#fff,#8bd6ff 58%,#b8b7ff);-webkit-background-clip:text;background-clip:text;color:transparent!important}
 #hero p{max-width:620px;margin:8px auto 0;font-size:14px}
-#auth-status{max-width:520px;margin:0 auto 12px!important;text-align:center}
+#auth-status{max-width:520px;margin:0 auto 14px!important;text-align:center}
+#auth-status, #auth-status *, #auth-status .prose, #auth-status p, #auth-status strong{color:#fff!important;opacity:1!important;font-weight:650!important}
+#auth-status{background:#172943!important;border:1px solid #4b6b91!important;border-left:4px solid #38bdf8!important;border-radius:12px!important;padding:13px 16px!important;line-height:1.55!important;min-height:48px}
+#auth-status:empty{display:none!important}
+#auth-panel h3,#auth-panel p{opacity:1!important;color:#f4f8ff!important}
+#auth-panel .wrap{overflow:visible!important}
 #auth-panel{display:block!important;max-width:480px!important;width:100%!important;margin:0 auto 26px!important;padding:22px!important;border:1px solid #2b405e!important;border-radius:18px!important;background:linear-gradient(145deg,#111d31,#10182a)!important;box-shadow:0 18px 45px rgba(0,0,0,.26)!important}
 #auth-panel h3{text-align:center;font-size:22px;margin:0 0 4px!important}
 #auth-panel>div:first-child p{text-align:center;font-size:13px}
@@ -473,7 +478,7 @@ def do_logout(auth_token, request: gr.Request):
 with gr.Blocks(title="Prince Story Video AI") as demo:
     auth_token = gr.State(value=None)
     gr.HTML(f"""<div id="hero">{LOGO_SVG}<div class="developer-identity" aria-label="Developer and administrator contact details"><span class="identity-role">Developer / Admin</span><strong>Prince</strong><span class="identity-divider">·</span><span>Mobile <a href="tel:7842374273">7842374273</a></span><span class="identity-divider">·</span><span>Instagram <a href="https://www.instagram.com/princeurfsmart/" target="_blank" rel="noopener noreferrer">@princeurfsmart</a></span></div><div class="brand-tagline">PRINCE STORY VIDEO AI <span>•</span> WEB ONLY - NO MOBILE APP OR APK</div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
-    auth_status = gr.Markdown("**Please log in or create an account to access the video workspace.**")
+    auth_status = gr.Markdown("**Please log in or create an account to access the video workspace.**", elem_id="auth-status")
     with gr.Column(visible=True, elem_id="auth-panel") as auth_panel:
         gr.Markdown("### Welcome to Prince Story Video AI")
         gr.Markdown("Sign in to continue, or create your account in seconds.")
