@@ -338,10 +338,10 @@ def admin_wallet_dashboard(auth_token, request: gr.Request):
     lines = [
         "### Prince · Admin Wallet & Ad Revenue",
         f"**Accounts:** {data['users']} · **Promotional credits:** {data['credits']} · **Demo ad coins:** {data['ad_coins']}",
-        f"**Reported gross ad-network revenue:** {_inr(data['gross_revenue_paise'])}",
+        f"**100% of manually reported display-ad revenue recorded in this ledger:** {_inr(data['gross_revenue_paise'])} (gross)",
         f"**50% scaling reserve:** {_inr(data['reinvestment_reserve_paise'])} · Policy {'ON' if data['reinvestment_enabled'] else 'OFF'}",
         "",
-        "*Revenue figures are manually entered from the external ad-network dashboard; this is a review ledger, not an ad-network connection. Figures are gross and may exclude network deductions, taxes or fees. No 100% net-profit guarantee is implied.*",
+        "*Ledger coverage means 100% of the amounts manually entered here are included in this total; it does not mean the app can see or verify 100% of network earnings. Revenue must be copied from the external ad-network dashboard. Figures are gross, not calculated net profit, and may exclude deductions, taxes or fees.*",
         "", "**User accounts & ₹200 demo milestone status**", "| Account | Credits | Demo coins | Milestone | Review | Created |", "|---|---:|---:|---|---|---|",
     ]
     for row in data["wallets"]:
