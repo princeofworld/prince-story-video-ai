@@ -173,6 +173,8 @@ def create_video(story,style,ratio,request:gr.Request):
     else:
         yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. Temporary processing files were cleaned.",result["path"],live_readout(started_at,"Completed")
 
+LOGO_SVG=Path(__file__).parent.joinpath("assets","prince-logo.svg").read_text(encoding="utf-8").replace("<svg ", "<svg class='brand-mark' ", 1)
+
 CSS="""
 .gradio-container{max-width:1120px!important;background:#080d18!important;color:#f4f7ff!important}
 #hero{text-align:center;padding:22px 8px 18px}
@@ -196,7 +198,7 @@ LEGAL="""
 <div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>
 """
 with gr.Blocks(title="Prince Story Video AI") as demo:
-    gr.HTML("""<div id='hero'><svg class='brand-mark' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 88' role='img' aria-label='PRINCE logo'><defs><linearGradient id='prince-brand-gradient' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#8ab8ff'/><stop offset='1' stop-color='#65e0d1'/></linearGradient></defs><g fill='none' stroke='url(#prince-brand-gradient)' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'><path d='M18 28 37 43 55 17 73 43 92 28 84 58H26Z'/><path d='M30 68H80'/></g><text x='108' y='57' fill='#f4f7ff' font-family='Arial,Helvetica,sans-serif' font-size='43' font-weight='800' letter-spacing='5'>PRINCE</text></svg><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
+    gr.HTML(f"""<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
     gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
     with gr.Row():
         with gr.Column():
