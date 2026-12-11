@@ -410,10 +410,20 @@ def do_login(email, password, request: gr.Request):
         auth_token = secrets.token_urlsafe(32)
         with AUTH_SESSIONS_LOCK:
             AUTH_SESSIONS[auth_token] = normalized
-        # Repair a wallet left incomplete by an interrupted signup. This is
-        # idempotent: existing balances/referrals are never reset or re-awarded.
-        register_new_user(normalized)
-        wallet_summary(normalized)
+        try:
+            # Repair a wallet left incomplete by an interrupted signup. This is
+            # idempotent: existing balances/referrals are never reset or re-awarded.
+            register_new_user(normalized)
+            wallet_summary(normalized)
+        except Exception:
+            with AUTH_SESSIONS_LOCK:
+                AUTH_SESSIONS.pop(auth_token, None)
+            auth_token = None
+            ok = False
+            message = (
+                "Login verify ho gaya, lekin wallet database abhi available nahi hai. "
+                "Dobara Sign Up mat karo; persistent storage/database check karke Login retry karo."
+            )
     return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
             f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
             ad_rewards_panel(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized))),

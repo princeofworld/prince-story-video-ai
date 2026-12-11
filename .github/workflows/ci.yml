@@ -168,8 +168,10 @@ jobs:
               importlib.reload(wallet)
               assert auth.login("inviter@example.com", "SafeTestPass123!")[0]
               assert not auth.login("inviter@example.com", "wrong-password")[0]
-              assert wallet.wallet_summary("inviter@example.com")[0] == 40
+              saved_inviter_balance, saved_referral_code = wallet.wallet_summary("inviter@example.com")
+              assert saved_inviter_balance == 40 and saved_referral_code == inviter_code
               assert wallet.wallet_summary("friend@example.com")[0] == 0
+              assert wallet.referral_count("inviter@example.com") == 1
               duplicate_ok, duplicate_message = auth.create_account(
                   "inviter@example.com", "SafeTestPass123!", "SafeTestPass123!"
               )
