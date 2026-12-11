@@ -247,7 +247,7 @@ def wallet_dashboard(email):
         return "Wallet: login required."
     balance, code = wallet_summary(email)
     invited = referral_count(email)
-    return (f"### Your wallet\n**Balance:** {balance} credits\n\n"
+    return (f"### Your personal demo-credit wallet\n**Balance:** {balance} credits\n\n"
             f"**Your referral code:** {code}\n\n"
             f"**Successful referrals:** {invited} · Each eligible referral adds 20 credits.\n\n"
             "Daily allowance: 1 free video. Further videos cost 20 credits; failed renders are refunded.\n\n"
@@ -319,7 +319,7 @@ def _admin_session_ok(auth_token, request):
 
 def admin_unlock(passkey, auth_token, request: gr.Request):
     email = session_email(auth_token, request)
-    configured_key = os.getenv("ADMIN_PASSKEY", "") or os.getenv("PRINCE_ADMIN_PASSKEY", "")
+    configured_key = os.getenv("ADMIN_PASSKEY", "")
     if not _is_configured_admin(email) or not configured_key or not passkey or not hmac.compare_digest(configured_key, str(passkey)):
         return "Admin verification failed.", gr.update(visible=False), ""
     if not auth_token:
@@ -460,7 +460,7 @@ def do_logout(auth_token, request: gr.Request):
 
 with gr.Blocks(title="Prince Story Video AI") as demo:
     auth_token = gr.State(value=None)
-    auth_status = gr.Markdown("**Guest mode:** You can create a video without an account. Login to view your personal wallet and Ad Rewards.")
+    auth_status = gr.Markdown("**Guest mode:** You can create a video without an account. Sign in to open your private User Dashboard. Administrator tools are separate and restricted.")
     with gr.Row():
         with gr.Column(visible=True) as auth_panel:
             with gr.Column(visible=True) as login_panel:
@@ -479,16 +479,20 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 signup_button = gr.Button("Create account", variant="primary")
                 login_link = gr.Button("Already registered? Login")
         with gr.Column(visible=False) as account_panel:
+            gr.Markdown("## USER DASHBOARD")
             account_label = gr.Markdown()
             logout_button = gr.Button("Logout", variant="secondary")
-            wallet_info = gr.Markdown("Your wallet will appear here.")
+            wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.")
+            gr.Markdown("### Personal ₹200-equivalent demo milestone & rewards")
             with gr.Column(visible=False) as admin_entry:
-                gr.Markdown("### Admin access · Prince only")
+                gr.Markdown("---")
+                gr.Markdown("## ADMIN DASHBOARD · RESTRICTED")
+                gr.Markdown("Separate administrator area. Access requires the configured admin account and ADMIN_PASSKEY.")
                 admin_passkey = gr.Textbox(label="Admin passkey", type="password")
                 admin_unlock_button = gr.Button("Unlock admin wallet", variant="secondary")
                 admin_status = gr.Markdown("Admin panel is locked.")
             with gr.Column(visible=False) as admin_panel:
-                gr.Markdown("## Admin-only Wallet Management")
+                gr.Markdown("## ADMIN-ONLY OVERVIEW & REVENUE LEDGER")
                 admin_wallet_view = gr.Markdown("Locked.")
                 with gr.Row():
                     admin_target_email = gr.Textbox(label="Account email")
@@ -514,7 +518,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 admin_milestone_status = gr.Markdown()
                 admin_refresh_button = gr.Button("Refresh admin dashboard")
                 admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
-            with gr.Accordion("Personal Ad Rewards & Wallet", open=False):
+            with gr.Accordion("My Personal Demo Credits & Milestone", open=True):
                 ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None))
                 gr.Markdown("**Demo-only:** complete a 15-second preview to record one demo coin. No daily preview cap is shown in this UI. These are not verified ad impressions or cash. Early users are prioritized in the launch plan; after traffic grows, the proposed plan reserves 50% of reported ad revenue for platform scaling. No UPI details or real payouts are collected.")
                 ad_session = gr.State(value=None)
