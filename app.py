@@ -422,7 +422,7 @@ def do_signup(email, password, confirm, referral_code, request: gr.Request):
         except Exception:
             return (None, "Account created, but wallet setup needs a retry. Please login.",
                     gr.update(visible=True), gr.update(visible=False), "", "Wallet will load after login.",
-                    ad_rewards_panel(None), gr.update(visible=False), gr.update(visible=False))
+                    ad_rewards_panel(None), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
         session_hash = getattr(request, "session_hash", None)
         if session_hash:
             auth_token = secrets.token_urlsafe(32)
@@ -533,7 +533,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 style = gr.Dropdown(["Cinematic", "Realistic", "Anime", "3D"], value="Cinematic", label="Visual style")
                 ratio = gr.Radio(["16:9", "9:16"], value="16:9", label="Aspect ratio")
                 go = gr.Button("✦ Generate my 40-second video", variant="primary")
-                status = gr.Markdown("Guest access enabled · 3 videos per IP per UTC day. Sign in for your account allowance and wallet.")
+                status = gr.Markdown("Your authenticated workspace is ready. Enter a story to begin.")
                 live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
             with gr.Column():
                 video = gr.Video(label="Your finished MP4", format="mp4")
