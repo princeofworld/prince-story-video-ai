@@ -13,6 +13,7 @@ import spaces
 def _zerogpu_startup_compatibility_probe():
     return True
 from app.pipeline import WORK, generate_video
+from app.auth import create_account, login
 
 LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
 MAX_ACTIVE=max(1,int(os.getenv("MAX_CONCURRENT_JOBS","1")))
@@ -101,9 +102,12 @@ def cleanup():
     with closing(sqlite3.connect(DB,timeout=10)) as db:
         db.execute("DELETE FROM daily_usage WHERE day < ?",(datetime.now(timezone.utc).date().isoformat(),)); db.commit()
 
-def create_video(story,style,ratio,request:gr.Request):
+def create_video(story,style,ratio,user_email,request:gr.Request):
     global ACTIVE
     story=(story or "").strip()
+    if not user_email:
+        yield "Please login to generate a video.",None,""
+        return
     if len(story)<10:
         yield "Enter at least 10 characters of story text.",None,""
         return
@@ -197,8 +201,43 @@ LEGAL="""
 <h3>Terms of Use</h3><p>Submit only content you have permission to use. Do not submit unlawful, infringing, abusive or privacy-invasive material. Outputs may be imperfect; review before sharing. Availability and third-party quotas are not guaranteed. The service may limit requests to protect capacity.</p>
 <div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>
 """
+def do_login(email, password):
+    ok, message = login(email, password)
+    return message, (email or "").strip().lower() if ok else None, gr.update(visible=not ok), gr.update(visible=False), gr.update(visible=ok)
+
+def do_signup(email, password, confirm):
+    ok, message = create_account(email, password, confirm)
+    return message, (email or "").strip().lower() if ok else None, gr.update(visible=not ok), gr.update(visible=False), gr.update(visible=ok)
+
+def show_signup():
+    return gr.update(visible=False), gr.update(visible=True)
+
+def show_login():
+    return gr.update(visible=True), gr.update(visible=False)
+
+def do_logout():
+    return None, gr.update(visible=True), gr.update(visible=False), "Logged out."
+
 with gr.Blocks(title="Prince Story Video AI") as demo:
-    gr.HTML(f"""<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
+    user_session = gr.State(value=None)
+    auth_status = gr.Markdown("**Login or create an account to continue.**")
+    with gr.Column(visible=True) as login_panel:
+        gr.Markdown("## Welcome back\nLogin with your email and Prince Story Video AI password. You can use your Gmail address.")
+        login_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
+        login_password = gr.Textbox(label="Password", type="password")
+        login_button = gr.Button("Login", variant="primary")
+        signup_link = gr.Button("Create account")
+    with gr.Column(visible=False) as signup_panel:
+        gr.Markdown("## Create your account\nUse your email address and create a separate password for this app. **Never enter your Google/Gmail password here.**")
+        signup_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
+        signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
+        signup_confirm = gr.Textbox(label="Confirm password", type="password")
+        signup_button = gr.Button("Create account", variant="primary")
+        login_link = gr.Button("Already have an account? Login")
+    with gr.Column(visible=False) as generator_panel:
+        gr.Row()
+        logout_button = gr.Button("Logout", variant="secondary")
+        gr.HTML(f"""<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
     gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
     with gr.Row():
         with gr.Column():
@@ -209,7 +248,12 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
             status=gr.Markdown("Ready · Free local fallback available · Daily limit: 3 videos per IP.")
             live=gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
         with gr.Column(): video=gr.Video(label="Your finished MP4",format="mp4")
-    go.click(create_video,[story,style,ratio],[status,video,live],concurrency_limit=MAX_ACTIVE)
+    go.click(create_video,[story,style,ratio,user_session],[status,video,live],concurrency_limit=MAX_ACTIVE)
+    login_button.click(do_login,[login_email,login_password],[auth_status,user_session,login_panel,signup_panel,generator_panel])
+    signup_button.click(do_signup,[signup_email,signup_password,signup_confirm],[auth_status,user_session,login_panel,signup_panel,generator_panel])
+    signup_link.click(show_signup,[],[login_panel,signup_panel])
+    login_link.click(show_login,[],[login_panel,signup_panel])
+    logout_button.click(do_logout,[],[user_session,login_panel,generator_panel,auth_status])
     zerogpu_compatibility_button=gr.Button(visible=False)
     zerogpu_compatibility_button.click(_zerogpu_startup_compatibility_probe,inputs=[],outputs=[])
     gr.HTML(HOW)
