@@ -17,7 +17,7 @@ def split_story(story,style):
         scenes=json.loads(data["choices"][0]["message"]["content"]).get("scenes",[])
     else: scenes=[]
     if not scenes:
-        sentences=[s for s in re.split(r"(?<=[.!?])\\s+",story.strip()) if s] or [story]
+        sentences=[s for s in re.split(r"(?<=[.!?])\s+",story.strip()) if s] or [story]
         scenes=[{"prompt":f"{style} visual scene, consistent characters and setting: {sentences[min(len(sentences)-1,int(i*len(sentences)/count))]}","narration":sentences[min(len(sentences)-1,int(i*len(sentences)/count))]} for i in range(count)]
     scenes=scenes[:8]
     while len(scenes)<6: scenes.append({"prompt":f"Continue the story in {style} style, maintain visual continuity.","narration":""})
@@ -57,7 +57,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
             run(["ffmpeg","-y","-i",str(raw),"-t",str(seconds),"-vf",f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p","-an","-c:v","libx264","-preset","veryfast","-crf","23",str(norm)])
             clips.append(norm); update(progress=8+int(72*(i+1)/n),scene_status={"index":i+1,"status":"done"})
         update(stage="Merging",progress=84,message="Merging scenes into one MP4…")
-        concat=folder/"concat.txt"; concat.write_text("".join("file '"+p.name+"'\\n" for p in clips),encoding="utf-8")
+        concat=folder/"concat.txt"; concat.write_text("".join("file '"+p.name+"'\n" for p in clips),encoding="utf-8")
         out=folder/"final.mp4"
         run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-t",str(duration),"-c:v","libx264","-preset","veryfast","-crf","22","-pix_fmt","yuv420p","-movflags","+faststart",str(out)])
         update(status="done",stage="Done",progress=100,message="Your video is ready.",video_url=f"/videos/{job_id}/final.mp4",duration=duration)
