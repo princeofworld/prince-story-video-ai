@@ -563,9 +563,12 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
     zerogpu_compatibility_button = gr.Button(visible=False)
 
-    login_button.click(do_login, [login_email, login_password],
-        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel],
-        queue=False)
+    # Give immediate visible feedback on tap, then run authentication through
+    # Gradio's normal queue so callback failures are surfaced consistently.
+    login_button.click(lambda: "Checking account…", inputs=[], outputs=[auth_status], queue=False).then(
+        do_login, [login_email, login_password],
+        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel]
+    )
     signup_button.click(do_signup, [signup_email, signup_password, signup_confirm, signup_referral],
         [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel],
         queue=False)
