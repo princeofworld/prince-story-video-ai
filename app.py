@@ -1,0 +1,128 @@
+import hashlib, os, queue, shutil, sqlite3, threading, time, uuid
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+import gradio as gr
+from app.pipeline import WORK, generate_video
+
+LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
+MAX_ACTIVE=max(1,int(os.getenv("MAX_CONCURRENT_JOBS","1")))
+RETENTION=max(1,int(os.getenv("OUTPUT_RETENTION_HOURS","24")))
+ACTIVE=0
+LOCK=threading.Lock()
+WORK.mkdir(parents=True,exist_ok=True)
+DATA=Path("/data") if Path("/data").exists() and os.access("/data",os.W_OK) else WORK
+DB=Path(os.getenv("QUOTA_DB_PATH",str(DATA/"quota.sqlite3")))
+DB.parent.mkdir(parents=True,exist_ok=True)
+
+def ip_for(request):
+    if request and request.headers:
+        value=request.headers.get("x-forwarded-for","") or request.headers.get("x-real-ip","")
+        if value: return value.split(",")[0].strip()[:64]
+    return str(request.client.host)[:64] if request and request.client else "unknown"
+
+def reserve(ip):
+    day=datetime.now(timezone.utc).date().isoformat()
+    digest=hashlib.sha256(ip.encode()).hexdigest()
+    with closing(sqlite3.connect(DB,timeout=20,isolation_level=None)) as db:
+        db.execute("PRAGMA busy_timeout=20000")
+        db.execute("CREATE TABLE IF NOT EXISTS daily_usage(day TEXT,ip_hash TEXT,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,ip_hash))")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT OR IGNORE INTO daily_usage VALUES(?,?,0)",(day,digest))
+        used=db.execute("SELECT count FROM daily_usage WHERE day=? AND ip_hash=?",(day,digest)).fetchone()[0]
+        if used>=LIMIT:
+            db.rollback()
+            raise ValueError(f"Daily limit reached ({LIMIT} videos per IP). Try again after 00:00 UTC.")
+        db.execute("UPDATE daily_usage SET count=count+1 WHERE day=? AND ip_hash=?",(day,digest))
+        db.commit()
+    return max(0,LIMIT-used-1)
+
+def refund(ip):
+    day=datetime.now(timezone.utc).date().isoformat()
+    digest=hashlib.sha256(ip.encode()).hexdigest()
+    with closing(sqlite3.connect(DB,timeout=10)) as db:
+        db.execute("UPDATE daily_usage SET count=MAX(0,count-1) WHERE day=? AND ip_hash=?",(day,digest)); db.commit()
+
+def cleanup():
+    cutoff=time.time()-RETENTION*3600
+    for p in WORK.iterdir():
+        try:
+            if p.is_dir() and ((p.name.startswith(".") and p.stat().st_mtime<time.time()-7200) or (not p.name.startswith(".") and p.name!="__pycache__" and p.stat().st_mtime<cutoff)):
+                shutil.rmtree(p,ignore_errors=True)
+        except OSError: pass
+    with closing(sqlite3.connect(DB,timeout=10)) as db:
+        db.execute("DELETE FROM daily_usage WHERE day < ?",(datetime.now(timezone.utc).date().isoformat(),)); db.commit()
+
+def create_video(story,style,ratio,request:gr.Request):
+    global ACTIVE
+    story=(story or "").strip()
+    if len(story)<10: yield "Enter at least 10 characters of story text.",None; return
+    ip=ip_for(request)
+    try: remaining=reserve(ip)
+    except ValueError as exc: yield "⛔ "+str(exc),None; return
+    with LOCK:
+        if ACTIVE>=MAX_ACTIVE:
+            refund(ip); yield "⏳ Free Space is busy. Retry shortly; your quota was not charged.",None; return
+        ACTIVE+=1
+    job=uuid.uuid4().hex
+    events=queue.Queue()
+    result={}
+    def update(**v):
+        events.put("**"+str(v.get("stage","Working"))+"**  "+str(v.get("progress",""))+"%\n\n"+str(v.get("message","Rendering…")))
+    def worker():
+        global ACTIVE
+        try:
+            generate_video(job,story,style,ratio,40,update)
+            output=WORK/job/"final.mp4"
+            if not output.is_file(): raise RuntimeError("MP4 output was not created.")
+            result["path"]=str(output)
+        except Exception as exc: result["error"]=str(exc)[:400]
+        finally:
+            with LOCK: ACTIVE=max(0,ACTIVE-1)
+            try: cleanup()
+            except Exception: pass
+            events.put(None)
+    threading.Thread(target=worker,daemon=True).start()
+    yield f"Accepted · {remaining} of {LIMIT} daily videos remaining. Creating 6–8 scenes (~40 seconds)…",None
+    while True:
+        try: item=events.get(timeout=1)
+        except queue.Empty: continue
+        if item is None: break
+        yield item,None
+    if result.get("error"):
+        yield "❌ "+result["error"]+"\n\nAI provider errors and quota limits automatically fall back to free animated scene cards.",None
+    else: yield "✅ Your MP4 is ready. Temporary processing files were cleaned.",result["path"]
+
+CSS="""
+.gradio-container{max-width:1120px!important;background:#080d18!important;color:#f4f7ff!important}
+#hero{text-align:center;padding:24px 8px}
+#hero h1{font-size:clamp(2rem,5vw,3.4rem);background:linear-gradient(90deg,#82b3ff,#73e0d8);-webkit-background-clip:text;color:transparent}
+#hero p{color:#9aaac1}
+.adslot{min-height:70px;border:1px dashed #34445d;border-radius:10px;display:grid;place-items:center;color:#7587a1;margin:12px 0 22px;font-size:11px}
+footer{text-align:center;color:#8494ad;padding:24px}
+"""
+HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
+LEGAL="""
+<h3>Examples</h3><p>Fantasy: a mapmaker finds a floating kingdom. Learning: a water drop explains the rain cycle. Positive: one kind act inspires a neighbourhood.</p>
+<h3>FAQ</h3><p><b>Is it free?</b> Local animated scene cards, narration and FFmpeg fallback require no paid AI API. <b>Photorealistic?</b> No, fallback is animated scene-card video. <b>Limit?</b> Three videos per IP per UTC day by default. <b>Storage?</b> Temporary files are cleaned; finished MP4s expire after the configured retention period.</p>
+<h3>Privacy Policy</h3><p>Stories are processed to create videos and may be sent to AI providers configured by the operator. Do not submit sensitive personal data. A one-way IP hash and UTC date are stored for daily quota enforcement. Hosting providers may retain infrastructure logs. Generated videos are temporary and automatically deleted according to the retention setting.</p>
+<h3>Terms of Use</h3><p>Submit only content you have permission to use. Do not submit unlawful, infringing, abusive or privacy-invasive material. Outputs may be imperfect; review before sharing. Availability and third-party quotas are not guaranteed. The service may limit requests to protect capacity.</p>
+<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><footer>PRINCE STORY VIDEO AI · WEB ONLY · NO MOBILE APP OR APK</footer>
+"""
+with gr.Blocks(title="Prince Story Video AI",theme=gr.themes.Soft(primary_hue="blue",neutral_hue="slate"),css=CSS) as demo:
+    gr.HTML("<div id='hero'><div>PRINCE · STORY STUDIO</div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>")
+    gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
+    with gr.Row():
+        with gr.Column():
+            story=gr.Textbox(label="Your story or prompt",lines=9,max_length=12000,placeholder="A young explorer discovers a hidden city beneath the desert…")
+            style=gr.Dropdown(["Cinematic","Realistic","Anime","3D"],value="Cinematic",label="Visual style")
+            ratio=gr.Radio(["16:9","9:16"],value="16:9",label="Aspect ratio")
+            go=gr.Button("✦ Generate my 40-second video",variant="primary")
+            status=gr.Markdown("Ready · Free local fallback available · Daily limit: 3 videos per IP.")
+        with gr.Column(): video=gr.Video(label="Your finished MP4",format="mp4")
+    go.click(create_video,[story,style,ratio],[status,video],concurrency_limit=MAX_ACTIVE)
+    gr.HTML(HOW)
+    with gr.Accordion("Examples · FAQ · Privacy · Terms",open=False): gr.HTML(LEGAL)
+
+if __name__=="__main__":
+    demo.queue(default_concurrency_limit=MAX_ACTIVE,max_size=8).launch(server_name="0.0.0.0",server_port=int(os.getenv("PORT","7860")),show_error=False)

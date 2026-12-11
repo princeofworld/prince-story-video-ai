@@ -1,5 +1,6 @@
+gradio>=5.20,<7
+edge-tts==7.2.0
+python-dotenv>=1.0.1
 fastapi==0.115.12
 uvicorn[standard]==0.34.2
-python-dotenv==1.1.0
 pydantic==2.11.4
-edge-tts==7.2.0

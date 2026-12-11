@@ -58,14 +58,40 @@ def _gemini_scenes(story: str, style: str, count: int):
     return clean
 
 
+def _openai_compatible_scenes(story: str, style: str, count: int):
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        return []
+    base = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+    prompt = (f"Turn this story into exactly {count} sequential scenes for a {style} video. "
+              'Return only JSON: {"scenes":[{"prompt":"visual description","narration":"spoken narration"}]}. '
+              "Keep characters and setting consistent. STORY:\\n" + story)
+    body = {"model": model, "temperature": 0.7, "messages": [{"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"}}
+    req = Request(base + "/chat/completions", data=json.dumps(body).encode("utf-8"),
+                  headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
+                  method="POST")
+    with urlopen(req, timeout=45) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    parsed = json.loads(data["choices"][0]["message"]["content"])
+    return [{"prompt": str(x.get("prompt", "")).strip()[:1200],
+             "narration": str(x.get("narration", "")).strip()[:700]}
+            for x in parsed.get("scenes", []) if isinstance(x, dict) and str(x.get("prompt", "")).strip()]
+
+
 def split_story(story: str, style: str):
     words = len(story.split())
     count = max(6, min(8, round(words / 28) or 6))
     try:
         scenes = _gemini_scenes(story, style, count)
     except Exception:
-        # Gemini is optional: generation continues with a deterministic local storyboard.
         scenes = []
+    if not scenes:
+        try:
+            scenes = _openai_compatible_scenes(story, style, count)
+        except Exception:
+            scenes = []
     if not scenes:
         sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", story.strip()) if s.strip()]
         if not sentences:

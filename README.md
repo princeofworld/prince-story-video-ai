@@ -3,67 +3,42 @@ title: Prince Story Video AI
 emoji: 🎬
 colorFrom: blue
 colorTo: purple
-sdk: docker
-app_port: 7860
+sdk: gradio
+app_file: app.py
+python_version: "3.10"
 pinned: false
 ---
 
 # Prince Story Video AI
 
-A strictly web-only story-to-video service. Generates short narrated MP4 videos from 6–8 scenes.
+A free native Gradio Space that turns a story into a narrated, subtitled video of approximately 40 seconds with 6–8 scenes.
 
-## Generation modes
+## Pipeline
+- Optional Gemini or OpenAI-compatible LLM creates the storyboard.
+- Optional text-to-video or image-to-video API can render scenes.
+- Missing, unavailable, or quota-limited AI services automatically fall back to zero-cost animated scene cards rendered by FFmpeg.
+- Narration uses Edge-TTS with local eSpeak NG fallback.
+- Subtitles are burned into the final MP4; FFmpeg merges the scenes.
+- Temporary processing files are removed after each job; completed videos expire after OUTPUT_RETENTION_HOURS (default 24).
 
-- **Configured AI provider:** set `VIDEO_API_URL`, `VIDEO_API_KEY`, and `VIDEO_API_MODE=text-to-video` or `image-to-video`. For image-to-video, set `VIDEO_API_IMAGE_URL`. The generic adapter sends a JSON request containing prompt, duration, aspect ratio, style and mode, and expects a response with `video_url`, `url`, or `video_base64`.
-- **Automatic free fallback:** if no provider key is configured, the provider call fails, the provider returns a quota/rate-limit error, or its response is invalid, the scene is rendered as a local animated scene card using FFmpeg.
-- **Narration and captions:** Edge TTS is attempted, then local eSpeak NG. Timed subtitles are burned into the final MP4.
-- **Storyboard:** optional Gemini scene splitting; local story splitting is used if Gemini is missing or unavailable.
+The local fallback is animated scene-card footage, not photorealistic AI video. Third-party APIs may charge their account owner and are not required.
 
-The free fallback is intentionally animated text/scene cards, not photorealistic generated footage. External provider APIs may charge the operator; they are never required.
+## Usage limits
+Default daily limit is 3 generations per IP, reset at 00:00 UTC. Default free-Space concurrency is 1. IP addresses are SHA-256 hashed before quota storage. Quota DB uses /data when persistent Space storage exists; otherwise counters can reset on Space restart. Free hardware can be slow and availability is not guaranteed.
 
-## Public traffic safeguards
+## Hugging Face native setup
+This repository uses the Gradio SDK and root app.py. System packages in packages.txt include ffmpeg and espeak-ng.
 
-- Per-IP daily generation allowance: `DAILY_GENERATION_LIMIT` (default 3).
-- Global concurrent generation cap: `MAX_CONCURRENT_JOBS` (default 2).
-- Daily quota counters use a SHA-256 hash of the client IP and UTC date in SQLite.
-- Completed outputs are automatically deleted after `OUTPUT_RETENTION_HOURS` (default 24). Temporary scene/audio/subtitle files are removed after each job.
-- Reverse-proxy IP headers are read when `TRUST_PROXY_HEADERS=true`. Only enable this when the app is behind a trusted proxy that overwrites these headers.
-- For multi-replica deployments, use a shared persistent SQLite-compatible volume or replace the quota store with a shared database/rate-limit service. In-memory concurrency/job state is per process.
+## GitHub sync
+The workflow .github/workflows/sync-huggingface.yml pushes main to https://huggingface.co/spaces/PrinceCreateAI/prince-story-video-ai when GitHub Actions secret HF_TOKEN is configured with write access to that Space. Without the secret, validation runs and the sync step safely skips.
 
-The default quotas are conservative starting values. Adjust them for your hosting CPU, memory, and storage budget.
+## Optional environment variables
+- GEMINI_API_KEY, GEMINI_MODEL
+- OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
+- VIDEO_API_URL, VIDEO_API_KEY, VIDEO_API_MODE, VIDEO_API_IMAGE_URL, VIDEO_API_PROMPT_FIELD
+- EDGE_TTS_VOICE
+- DAILY_GENERATION_LIMIT, MAX_CONCURRENT_JOBS, OUTPUT_RETENTION_HOURS
+- OUTPUT_DIR, QUOTA_DB_PATH
 
-## Web ad slots
-
-The page contains standard HTML ad-slot containers only. Add a compliant web publisher script and its approved slot identifiers through your hosting configuration if desired. No mobile advertising SDKs are included.
-
-## Hugging Face Spaces Docker deployment
-
-This repo has Docker Space metadata and listens on port 7860. Generated files and the SQLite quota database live under `outputs/`; configure persistent storage if you need quota counters and videos to survive container restarts. Space storage and compute limits still apply.
-
-## Run locally
-
-    python -m venv .venv
-    source .venv/bin/activate
-    pip install -r requirements.txt
-    uvicorn app.main:app --host 0.0.0.0 --port 7860
-
-## Environment
-
-| Variable | Purpose |
-|---|---|
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional Gemini storyboard |
-| `VIDEO_API_URL`, `VIDEO_API_KEY` | Optional real video provider |
-| `VIDEO_API_MODE` | `text-to-video` or `image-to-video` |
-| `VIDEO_API_IMAGE_URL` | Source image URL for image-to-video |
-| `VIDEO_API_PROMPT_FIELD` | Provider-specific prompt field name |
-| `EDGE_TTS_VOICE` | Edge TTS voice |
-| `DAILY_GENERATION_LIMIT` | Per-IP daily generation allowance |
-| `MAX_CONCURRENT_JOBS` | Global concurrent job limit |
-| `OUTPUT_RETENTION_HOURS` | Completed-output retention period |
-| `TRUST_PROXY_HEADERS` | Trust forwarded IP headers only behind a trusted proxy |
-| `QUOTA_DB_PATH` | SQLite quota database path |
-| `OUTPUT_DIR`, `PORT` | Output directory and web port |
-
-## Public information
-
-See the website's How It Works, Examples, FAQ, Privacy Policy, and Terms of Use sections. The site is web-only; there is no mobile app, APK, or mobile SDK.
+## Web-only
+The Gradio UI includes How It Works, Examples, FAQ, Privacy Policy, Terms of Use, and standard HTML ad-slot placeholders. No mobile app, APK, or mobile SDK is included.

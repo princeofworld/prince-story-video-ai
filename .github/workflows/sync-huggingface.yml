@@ -1,0 +1,31 @@
+name: Sync Hugging Face Space
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sync-space:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate Gradio app
+        run: |
+          python -m py_compile app.py app/pipeline.py
+          test -f requirements.txt
+          test -f packages.txt
+      - name: Push main to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "HF_TOKEN is not configured; skipping Space sync."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add huggingface "https://__token__:${HF_TOKEN}@huggingface.co/spaces/PrinceCreateAI/prince-story-video-ai"
+          git push huggingface HEAD:main
