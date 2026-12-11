@@ -88,5 +88,5 @@ def connect(timeout=20, isolation_level=None, **kwargs):
         import psycopg
     except ImportError as exc:
         raise RuntimeError("Install psycopg[binary] to use PostgreSQL DATABASE_URL.") from exc
-    raw = psycopg.connect(url, connect_timeout=max(1, int(timeout)))
+    raw = psycopg.connect(url, connect_timeout=max(1, int(timeout)), autocommit=True)
     return _PostgresConnection(raw)
