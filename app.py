@@ -343,7 +343,6 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     logout_button.click(do_logout,[],[user_session,login_panel,generator_panel,auth_status]).then(ad_rewards_panel,[user_session],[ad_wallet_panel])
     signup_link.click(show_signup,[],[login_panel,signup_panel])
     login_link.click(show_login,[],[login_panel,signup_panel])
-    logout_button.click(do_logout,[],[user_session,login_panel,generator_panel,auth_status])
     zerogpu_compatibility_button.click(_zerogpu_startup_compatibility_probe,inputs=[],outputs=[])
 
 if __name__=="__main__":
