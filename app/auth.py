@@ -71,8 +71,9 @@ def login(email, password):
             ).fetchone()
         if not row:
             return False, (
-                "Email ya password galat hai. Agar account pehle banaya tha, "
-                "dobara Sign Up mat karo — persistent account storage verify karna hoga."
+                "Account is not present in the database currently connected to this Space. "
+                "Do not create a duplicate account. Check that the same Hugging Face "
+                "Persistent Storage volume or DATABASE_URL used when you registered is attached."
             )
         actual, _ = _password_record(password, row[1])
         if not hmac.compare_digest(actual, row[0]):
