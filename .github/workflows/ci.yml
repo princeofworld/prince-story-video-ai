@@ -34,6 +34,36 @@ jobs:
           module = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(module)
           assert hasattr(module, "demo")
+          # Guest generation remains available and is limited independently by IP.
+          from types import SimpleNamespace
+          with tempfile.TemporaryDirectory() as guest_dir:
+              module.DB = Path(guest_dir) / "guest-quota.sqlite3"
+              module.LIMIT = 2
+              assert module.reserve("guest-ci-ip") == 1
+              assert module.reserve("guest-ci-ip") == 0
+              try:
+                  module.reserve("guest-ci-ip")
+                  raise AssertionError("Guest IP quota must be enforced")
+              except ValueError:
+                  pass
+              module.refund("guest-ci-ip")
+              assert module.reserve("guest-ci-ip") == 0
+          # Opaque auth tokens are tied to their originating Gradio session.
+          module.AUTH_SESSIONS["ci-session-token"] = ("person@example.com", "session-a")
+          assert module.session_email("ci-session-token", SimpleNamespace(session_hash="session-a")) == "person@example.com"
+          assert module.session_email("ci-session-token", SimpleNamespace(session_hash="session-b")) is None
+          module.AUTH_SESSIONS.pop("ci-session-token", None)
+          os.environ["PRINCE_ADMIN_EMAIL"] = "prince@example.com"
+          os.environ["ADMIN_PASSKEY"] = "ci-admin-passkey"
+          module.AUTH_SESSIONS["ci-prince-token"] = ("prince@example.com", "session-prince")
+          module.AUTH_SESSIONS["ci-user-token"] = ("regular@example.com", "session-user")
+          module.admin_unlock("ci-admin-passkey", "ci-prince-token", SimpleNamespace(session_hash="session-prince"))
+          assert module._admin_session_ok("ci-prince-token", SimpleNamespace(session_hash="session-prince"))
+          assert not module._admin_session_ok("ci-user-token", SimpleNamespace(session_hash="session-user"))
+          module.ADMIN_SESSIONS.clear()
+          module.AUTH_SESSIONS.clear()
+          os.environ.pop("PRINCE_ADMIN_EMAIL", None)
+          os.environ.pop("ADMIN_PASSKEY", None)
           # Exercise signup bonus, one-time referral reward, daily free slot and paid-credit refund.
           import tempfile
           import os
