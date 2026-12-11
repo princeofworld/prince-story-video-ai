@@ -15,32 +15,36 @@ pinned: false
 
 A free native Gradio Space that turns a story into a narrated, subtitled video of approximately 40 seconds with 6–8 scenes.
 
-## Pipeline
-- Gemini (`GEMINI_API_KEY`) creates the storyboard first; FreeModel (`FREEMODEL_API_KEY`) is the automatic second provider. If both are unavailable, local storyboard scenes are created without an API.
-- Optional text-to-video or image-to-video API can render scenes.
-- Missing, unavailable, or quota-limited AI services automatically fall back to zero-cost animated scene cards rendered by FFmpeg.
-- Narration uses Edge-TTS with local eSpeak NG fallback.
-- Subtitles are burned into the final MP4; FFmpeg merges the scenes.
-- Temporary processing files are removed after each job; completed videos expire after OUTPUT_RETENTION_HOURS (default 24).
+## Rendering pipeline
+- Gemini (`GEMINI_API_KEY`) creates the storyboard first; FreeModel (`FREEMODEL_API_KEY`) is the automatic second provider. If both are unavailable, a local storyboard is created.
+- The **3D** style renders an actual scene image for every scene. When explicitly configured and supported, optional Gemini or FreeModel image-generation models are tried first; failures automatically fall back to a locally rendered, shaded 3D-style environment with depth layers, scene-specific objects, lighting and FFmpeg camera motion. It does not fall back to text prompt cards.
+- Other visual styles use the same zero-cost local image-rendering pipeline when no external media provider is configured.
+- Hindi narration uses Edge-TTS Hindi voice for Devanagari text; Latin-script Hinglish uses an Indian English voice. If Edge-TTS is unavailable, eSpeak NG/eSpeak is selected with a matching Hindi or Indian English voice.
+- FFmpeg stitches 6–8 scenes into an approximately 40-second MP4 and burns timed subtitles into the video.
+- Intermediate files are temporary and automatically removed. Finished videos expire after `OUTPUT_RETENTION_HOURS` (default 24).
 
-The local fallback is animated scene-card footage, not photorealistic AI video. Third-party APIs may charge their account owner and are not required.
+## Zero-cost operation
+Local scene rendering, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
 
-## Usage limits
-Default daily limit is 3 generations per IP, reset at 00:00 UTC. Default free-Space concurrency is 1. IP addresses are SHA-256 hashed before quota storage. Quota DB uses /data when persistent Space storage exists; otherwise counters can reset on Space restart. Free hardware can be slow and availability is not guaranteed.
+## Usage limits and live status
+- Default daily limit: 3 videos per IP, reset at 00:00 UTC.
+- Default concurrent renders: 1.
+- IP addresses are SHA-256 hashed before quota storage.
+- The live panel shows elapsed time, distinct active users, active rendering jobs and a configurable maximum-time target. The target is an estimate, not a guaranteed deadline.
+- Quota and active-job state use `/data` when persistent Space storage is available; otherwise local storage can reset on restart.
 
 ## Hugging Face native setup
-This repository uses the Gradio SDK and root app.py. The recommended hardware is standard CPU (`cpu-basic`); no paid GPU is required. A never-invoked `@spaces.GPU` compatibility hook satisfies ZeroGPU startup validation if the Space is temporarily configured on ZeroGPU, while all actual generation remains CPU-only. System packages in packages.txt include ffmpeg and espeak-ng.
+This repository uses the Gradio SDK and root `app.py`. Recommended hardware is standard CPU (`cpu-basic`). System packages in `packages.txt` provide FFmpeg, eSpeak NG and subtitle/font support. A hidden, never-invoked `@spaces.GPU` compatibility hook remains registered for ZeroGPU startup validation; actual generation is CPU-only.
 
 ## GitHub sync
-The workflow .github/workflows/sync-huggingface.yml pushes main to https://huggingface.co/spaces/PrinceCreateAI/prince-story-video-ai when GitHub Actions secret HF_TOKEN is configured with write access to that Space. Without the secret, validation runs and the sync step safely skips.
+The workflow `.github/workflows/sync-huggingface.yml` pushes `main` to https://huggingface.co/spaces/PrinceCreateAI/prince-story-video-ai when the GitHub Actions secret `HF_TOKEN` is configured with write access. Without the secret, the sync step safely skips.
 
 ## Optional environment variables
-- GEMINI_API_KEY, GEMINI_MODEL
-- OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL
-- VIDEO_API_URL, VIDEO_API_KEY, VIDEO_API_MODE, VIDEO_API_IMAGE_URL, VIDEO_API_PROMPT_FIELD
-- EDGE_TTS_VOICE
-- DAILY_GENERATION_LIMIT, MAX_CONCURRENT_JOBS, OUTPUT_RETENTION_HOURS
-- OUTPUT_DIR, QUOTA_DB_PATH
+- `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_IMAGE_MODEL`
+- `FREEMODEL_API_KEY`, `FREEMODEL_BASE_URL`, `FREEMODEL_MODEL`, `FREEMODEL_IMAGE_MODEL`
+- `EDGE_TTS_VOICE`, `EDGE_TTS_RATE`
+- `DAILY_GENERATION_LIMIT`, `MAX_CONCURRENT_JOBS`, `MAX_EXPECTED_RENDER_SECONDS`, `OUTPUT_RETENTION_HOURS`
+- `OUTPUT_DIR`, `QUOTA_DB_PATH`
 
 ## Web-only
-The Gradio UI includes How It Works, Examples, FAQ, Privacy Policy, Terms of Use, and standard HTML ad-slot placeholders. No mobile app, APK, or mobile SDK is included.
+The Gradio UI includes How It Works, Examples, FAQ, Privacy Policy, Terms of Use and HTML ad-slot placeholders. This project is web-only.
