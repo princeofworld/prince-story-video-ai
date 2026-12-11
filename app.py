@@ -208,7 +208,7 @@ LOGO_SVG=Path(__file__).parent.joinpath("assets","prince-logo.svg").read_text(en
 CSS="""
 :root{color-scheme:dark;--page:#070b14;--canvas:#0d1322;--surface:#111a2e;--surface-2:#162239;--border:#263650;--text:#f8fafc;--muted:#cbd5e1;--subtle:#94a3b8;--sky:#38bdf8;--indigo:#6366f1}
 html,body{background:var(--page)!important;color:var(--text)!important}
-.gradio-container{max-width:1120px!important;background:linear-gradient(180deg,var(--page),var(--canvas) 36%,var(--page))!important;color:var(--text)!important}
+.gradio-container{max-width:1120px!important;background:radial-gradient(ellipse at 12% 8%,rgba(14,165,233,.10),transparent 34%),radial-gradient(ellipse at 88% 24%,rgba(139,92,246,.10),transparent 38%),linear-gradient(180deg,var(--page),var(--canvas) 36%,var(--page))!important;background-size:160% 160%!important;animation:prince-canvas-flow 28s ease-in-out infinite;color:var(--text)!important}
 .gradio-container,.gradio-container *{box-sizing:border-box}
 .gradio-container .prose,.gradio-container .markdown-text,.gradio-container label,.gradio-container h1,.gradio-container h2,.gradio-container h3,.gradio-container h4{color:var(--text)}
 .gradio-container p,.gradio-container small,.gradio-container .secondary-text{color:var(--muted)}
@@ -227,6 +227,12 @@ html,body{background:var(--page)!important;color:var(--text)!important}
 .gradio-container .tab-nav button.selected{color:var(--sky)!important;border-color:var(--sky)!important}
 #hero{text-align:center;padding:24px 8px 20px}
 #hero .brand-mark{display:block;width:min(250px,70vw);height:auto;margin:0 auto 12px;filter:drop-shadow(0 8px 22px rgba(56,189,248,.12))}
+#hero .developer-identity{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:7px 11px;max-width:900px;margin:0 auto 16px;padding:9px 15px;border:1px solid rgba(96,165,250,.28);border-radius:999px;background:linear-gradient(110deg,rgba(14,165,233,.10),rgba(99,102,241,.10),rgba(16,185,129,.08));box-shadow:0 8px 26px rgba(2,6,23,.22),inset 0 1px rgba(255,255,255,.05);color:#e2e8f0;font-size:13px;line-height:1.45}
+#hero .developer-identity .identity-role{color:#bae6fd;font-weight:700;letter-spacing:.025em}
+#hero .developer-identity strong{color:#fff;font-weight:800}
+#hero .developer-identity a{color:#bae6fd;text-decoration:none;font-weight:650}
+#hero .developer-identity a:hover{text-decoration:underline;color:#fff}
+#hero .developer-identity .identity-divider{color:#64748b}
 #hero h1{font-size:clamp(1.85rem,5vw,3.2rem);line-height:1.12;margin:8px 0;background:linear-gradient(95deg,#f8fafc 8%,#7dd3fc 52%,#a5b4fc 92%);-webkit-background-clip:text;background-clip:text;color:transparent}
 #hero p{color:var(--muted);margin:8px auto 0;max-width:620px}
 .adslot{min-height:58px;border:1px dashed #34445d;border-radius:12px;display:grid;place-items:center;color:var(--subtle);background:rgba(17,26,46,.62);margin:12px 0 22px;font-size:11px;letter-spacing:.08em}
@@ -251,7 +257,13 @@ html,body{background:var(--page)!important;color:var(--text)!important}
 #developer-footer .contact-row{display:flex;justify-content:center;align-items:center;gap:10px 22px;flex-wrap:wrap;font-size:14px}
 #developer-footer a{color:#7dd3fc;text-decoration:none}
 #developer-footer a:hover{text-decoration:underline}
-@media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}#hero{padding:17px 4px 13px}#hero .brand-mark{width:min(215px,66vw)}#developer-footer{padding:18px 8px 24px}#developer-footer .contact-row{flex-direction:column;gap:8px}#credit-wallet{padding:13px!important}}
+@keyframes prince-canvas-flow{0%,100%{background-position:0% 0%}50%{background-position:100% 100%}}
+@keyframes prince-card-gradient{0%,100%{background-position:0% 50%;border-color:#263650;box-shadow:0 12px 32px rgba(0,0,0,.18),0 0 0 rgba(56,189,248,0)}50%{background-position:100% 50%;border-color:#405477;box-shadow:0 15px 36px rgba(0,0,0,.22),0 0 18px rgba(99,102,241,.09)}}
+@keyframes prince-card-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.gradio-container .panel,.gradio-container .tabitem,.gradio-container .accordion,#credit-wallet,#story-prompt,#output-video,#ad-rewards-panel .ad-rewards-card{background-image:linear-gradient(125deg,rgba(17,26,46,.98),rgba(19,33,58,.98),rgba(25,29,57,.98),rgba(17,26,46,.98))!important;background-size:260% 260%!important;animation:prince-card-gradient 24s ease-in-out infinite,prince-card-float 10s ease-in-out infinite}
+#video-workspace{background:radial-gradient(ellipse at 8% 18%,rgba(14,165,233,.07),transparent 38%),radial-gradient(ellipse at 92% 78%,rgba(139,92,246,.07),transparent 42%)!important;background-size:180% 180%!important;animation:prince-canvas-flow 32s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.gradio-container,#video-workspace,.gradio-container .panel,.gradio-container .tabitem,.gradio-container .accordion,#credit-wallet,#story-prompt,#output-video,#ad-rewards-panel .ad-rewards-card{animation:none!important;transform:none!important;transition:none!important;background-position:50% 50%!important}}
+@media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}#hero{padding:17px 4px 13px}#hero .brand-mark{width:min(215px,66vw)}#hero .developer-identity{max-width:96%;border-radius:16px;padding:9px 12px;gap:5px 8px;font-size:12px}#developer-footer{padding:18px 8px 24px}#developer-footer .contact-row{flex-direction:column;gap:8px}#credit-wallet{padding:13px!important}}
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
 LEGAL="""
@@ -448,7 +460,7 @@ def do_logout(auth_token, request: gr.Request):
 with gr.Blocks(title="Prince Story Video AI") as demo:
     auth_token = gr.State(value=None)
     auth_status = gr.Markdown("**Please create an account or log in to access the video workspace.**")
-    gr.HTML(f"<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>")
+    gr.HTML(f"""<div id="hero">{LOGO_SVG}<div class="developer-identity" aria-label="Developer and administrator contact details"><span class="identity-role">Developer / Admin</span><strong>Prince</strong><span class="identity-divider">·</span><span>Mobile <a href="tel:7842374273">7842374273</a></span><span class="identity-divider">·</span><span>Instagram <a href="https://www.instagram.com/princeurfsmart/" target="_blank" rel="noopener noreferrer">@princeurfsmart</a></span></div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
     with gr.Row():
         with gr.Column(visible=True) as auth_panel:
             with gr.Column(visible=True) as login_panel:
