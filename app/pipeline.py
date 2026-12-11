@@ -67,7 +67,7 @@ def split_story(story: str, style: str):
         # Gemini is optional: generation continues with a deterministic local storyboard.
         scenes = []
     if not scenes:
-        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\\s+", story.strip()) if s.strip()]
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", story.strip()) if s.strip()]
         if not sentences:
             sentences = [story.strip()]
         scenes = []
@@ -152,7 +152,7 @@ def _make_srt(scenes, total_seconds: int, path: Path):
             return f"{hours:02d}:{minutes:02d}:{seconds:02d},{ms:03d}"
         lines.extend([str(len(lines) // 3 + 1), f"{stamp(start)} --> {stamp(end)}",
                       textwrap.fill(narration.replace("-->", "—"), 72), ""])
-    path.write_text("\\n".join(lines), encoding="utf-8")
+    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 async def _edge_tts(text: str, output: Path):
@@ -227,7 +227,7 @@ def generate_video(job_id, story, style, ratio, duration, update):
                    message="Creating free narration and timed subtitles…")
             audio, subtitles = make_narration(scenes, folder, int(duration))
             concat = folder / "concat.txt"
-            concat.write_text("".join(f"file '{p.name}'\\n" for p in clips), encoding="utf-8")
+            concat.write_text("".join(f"file '{p.name}'\n" for p in clips), encoding="utf-8")
             silent_video = folder / "joined.mp4"
             run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
                  "-t", str(duration), "-c:v", "libx264", "-preset", "ultrafast",
