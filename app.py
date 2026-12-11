@@ -419,6 +419,7 @@ def do_login(email, password, request: gr.Request):
             with AUTH_SESSIONS_LOCK:
                 AUTH_SESSIONS.pop(auth_token, None)
             auth_token = None
+            normalized = None
             ok = False
             message = (
                 "Login verify ho gaya, lekin wallet database abhi available nahi hai. "
