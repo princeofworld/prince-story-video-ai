@@ -34,7 +34,8 @@ class _PostgresConnection:
         if sql.upper().startswith("PRAGMA "):
             return _EmptyCursor()
         if sql.upper() == "BEGIN IMMEDIATE":
-            sql = "BEGIN"
+            # psycopg opens a transaction on the schema statements in _connect().
+            return _EmptyCursor()
         ignore = bool(re.match(r"INSERT\s+OR\s+IGNORE\s+INTO\s+", sql, re.I))
         if ignore:
             sql = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO\s+", "INSERT INTO ", sql, count=1, flags=re.I)
@@ -93,5 +94,5 @@ def connect(timeout=20, isolation_level=None, **kwargs):
         import psycopg
     except ImportError as exc:
         raise RuntimeError("Install psycopg[binary] to use PostgreSQL DATABASE_URL.") from exc
-    raw = psycopg.connect(url, connect_timeout=max(1, int(timeout)), autocommit=True)
+    raw = psycopg.connect(url, connect_timeout=max(1, int(timeout)))
     return _PostgresConnection(raw)
