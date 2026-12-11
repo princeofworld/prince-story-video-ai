@@ -4,6 +4,7 @@ import hmac
 import re
 import secrets
 from contextlib import closing
+
 from app.database import connect, IntegrityError, DB_ERRORS
 
 ITERATIONS = 310_000
@@ -39,13 +40,23 @@ def create_account(email, password, confirm_password):
     digest, salt = _password_record(password)
     try:
         with closing(_connect()) as db:
-            db.execute("INSERT INTO users(email,password_hash,salt) VALUES(?,?,?)", (email, digest, salt))
+            db.execute(
+                "INSERT INTO users(email,password_hash,salt) VALUES(?,?,?)",
+                (email, digest, salt),
+            )
             db.commit()
-        return True, "Account create ho gaya. Welcome!"
+        return True, "Account create ho gaya. Welcome! Ab isi email aur password se Login kar sakte ho."
     except IntegrityError:
-        return False, "Is email se account pehle se bana hua hai. Dobara account mat banao — Login tab kholo aur wahi password use karo."
-    except DB_ERRORS + (RuntimeError, ValueError):
-        return False, "Account create nahi ho saka. Thodi der baad try karo."
+        return False, (
+            "Is email se account pehle se bana hua hai. Dobara account mat banao — "
+            "Login tab kholo aur wahi app password use karo."
+        )
+    except DB_ERRORS + (RuntimeError, ValueError, OSError) as exc:
+        return False, (
+            "Account database mein save nahi ho saka. Storage/database configuration "
+            "check karke dobara try karo; account create hua hai ya nahi, confirm kiye "
+            "bina naya email use mat karo."
+        )
 
 
 def login(email, password):
@@ -54,12 +65,21 @@ def login(email, password):
         return False, "Email aur password dono enter karo."
     try:
         with closing(_connect()) as db:
-            row = db.execute("SELECT password_hash,salt FROM users WHERE email=?", (email,)).fetchone()
+            row = db.execute(
+                "SELECT password_hash,salt FROM users WHERE email=?",
+                (email,),
+            ).fetchone()
         if not row:
-            return False, "Email ya password galat hai."
+            return False, (
+                "Email ya password galat hai. Agar account pehle banaya tha, "
+                "dobara Sign Up mat karo — persistent account storage verify karna hoga."
+            )
         actual, _ = _password_record(password, row[1])
         if not hmac.compare_digest(actual, row[0]):
             return False, "Email ya password galat hai."
         return True, "Login successful."
-    except DB_ERRORS + (RuntimeError, ValueError):
-        return False, "Login abhi available nahi hai. Dobara try karo."
+    except DB_ERRORS + (RuntimeError, ValueError, OSError):
+        return False, (
+            "Login database/storage abhi available nahi hai. Dobara Sign Up mat karo; "
+            "database connection ya persistent storage check karke phir Login try karo."
+        )

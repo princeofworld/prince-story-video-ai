@@ -1,7 +1,13 @@
-"""Shared SQLite / optional PostgreSQL connection layer for account data."""
+"""Shared SQLite / optional PostgreSQL connection layer for account data.
+
+Account, wallet, referral, reward and admin records all use this connection
+factory so a single configured persistent database survives Space rebuilds.
+"""
+import logging
 import os
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 try:
@@ -13,14 +19,49 @@ except ImportError:
     DB_ERRORS = (sqlite3.Error,)
 
 
+def _copy_legacy_database(source_path, target_path):
+    """Move the previous local account DB into a newly mounted /data volume."""
+    if not source_path.is_file() or target_path.exists():
+        return
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    source = sqlite3.connect(str(source_path), timeout=30)
+    target = sqlite3.connect(str(target_path), timeout=30)
+    try:
+        source.backup(target)
+        target.commit()
+        logging.warning(
+            "Migrated the existing Prince account database from %s to persistent storage %s.",
+            source_path, target_path,
+        )
+    finally:
+        target.close()
+        source.close()
+
+
 def _sqlite_path():
-    configured = os.getenv("AUTH_DB_PATH")
+    configured = (os.getenv("AUTH_DB_PATH") or "").strip()
     if configured:
-        path = Path(configured)
-    else:
-        data = Path("/data")
-        root = data if data.exists() and os.access(data, os.W_OK) else Path(__file__).resolve().parent.parent
-        path = root / "users.sqlite3"
+        path = Path(configured).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    data_dir = Path(os.getenv("PRINCE_DATA_DIR", "/data")).expanduser()
+    if data_dir.is_dir() and os.access(data_dir, os.W_OK):
+        path = data_dir / "users.sqlite3"
+        legacy = Path(__file__).resolve().parent.parent / "users.sqlite3"
+        if legacy.resolve() != path.resolve():
+            _copy_legacy_database(legacy, path)
+        return path
+
+    # Local development fallback only. Hugging Face Space rebuilds can erase
+    # this path unless persistent /data storage or DATABASE_URL is configured.
+    path = Path(__file__).resolve().parent.parent / "users.sqlite3"
+    logging.warning(
+        "Prince account storage is using non-persistent local path %s. "
+        "Configure Hugging Face persistent storage at /data, AUTH_DB_PATH, "
+        "or DATABASE_URL to retain accounts and credits across rebuilds.",
+        path,
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -34,11 +75,23 @@ class _PostgresConnection:
         if sql.upper().startswith("PRAGMA "):
             return _EmptyCursor()
         if sql.upper() == "BEGIN IMMEDIATE":
-            # psycopg opens a transaction on the schema statements in _connect().
+            # psycopg begins a transaction with the first real statement.
             return _EmptyCursor()
+        sql = re.sub(
+            r"DEFAULT\s+CURRENT_TIMESTAMP\b",
+            "DEFAULT (CURRENT_TIMESTAMP::text)",
+            sql,
+            flags=re.I,
+        )
         ignore = bool(re.match(r"INSERT\s+OR\s+IGNORE\s+INTO\s+", sql, re.I))
         if ignore:
-            sql = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO\s+", "INSERT INTO ", sql, count=1, flags=re.I)
+            sql = re.sub(
+                r"INSERT\s+OR\s+IGNORE\s+INTO\s+",
+                "INSERT INTO ",
+                sql,
+                count=1,
+                flags=re.I,
+            )
             sql += " ON CONFLICT DO NOTHING"
         sql = sql.replace("?", "%s")
         cursor = self.raw.cursor()
@@ -49,7 +102,7 @@ class _PostgresConnection:
         cursor = self.raw.cursor()
         for statement in script.split(";"):
             if statement.strip():
-                cursor.execute(statement)
+                self.execute(statement)
         return cursor
 
     def commit(self):
@@ -65,6 +118,7 @@ class _PostgresConnection:
 class _EmptyCursor:
     def fetchone(self):
         return None
+
     def fetchall(self):
         return []
 
@@ -75,16 +129,15 @@ def connect(timeout=20, isolation_level=None, **kwargs):
         db = sqlite3.connect(_sqlite_path(), timeout=timeout, isolation_level=isolation_level)
         db.execute(f"PRAGMA busy_timeout={int(timeout * 1000)}")
         return db
+
     if url.startswith("sqlite:///"):
         raw_path = url[len("sqlite:///"):]
-        if raw_path.startswith("/"):
-            path = Path(raw_path)
-        else:
-            path = Path(raw_path)
+        path = Path(raw_path).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(path, timeout=timeout, isolation_level=isolation_level)
         db.execute(f"PRAGMA busy_timeout={int(timeout * 1000)}")
         return db
+
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
     url = url.replace("postgresql+psycopg://", "postgresql://", 1)

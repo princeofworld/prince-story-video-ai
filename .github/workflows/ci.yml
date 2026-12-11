@@ -157,6 +157,24 @@ jobs:
               assert ok, message
               assert db_url_path.is_file()
               os.environ.pop("DATABASE_URL", None)
+
+              # Simulate a fresh app process: the same configured database must
+              # retain the account, password hash, wallet balance and referral code.
+              os.environ["AUTH_DB_PATH"] = str(Path(wallet_dir) / "wallet-test.sqlite3")
+              import importlib
+              assert wallet.wallet_summary("inviter@example.com")[0] == 40
+              assert wallet.wallet_summary("friend@example.com")[0] == 0
+              importlib.reload(auth)
+              importlib.reload(wallet)
+              assert auth.login("inviter@example.com", "SafeTestPass123!")[0]
+              assert not auth.login("inviter@example.com", "wrong-password")[0]
+              assert wallet.wallet_summary("inviter@example.com")[0] == 40
+              assert wallet.wallet_summary("friend@example.com")[0] == 0
+              duplicate_ok, duplicate_message = auth.create_account(
+                  "inviter@example.com", "SafeTestPass123!", "SafeTestPass123!"
+              )
+              assert not duplicate_ok and "Login" in duplicate_message
+              assert wallet.wallet_summary("inviter@example.com")[0] == 40
           scenes = pipeline.split_story(
               "A young explorer finds a hidden city beneath the desert. "
               "A friendly guide shows the ancient gardens. They return home with hope.",

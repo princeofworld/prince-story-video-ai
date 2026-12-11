@@ -410,6 +410,9 @@ def do_login(email, password, request: gr.Request):
         auth_token = secrets.token_urlsafe(32)
         with AUTH_SESSIONS_LOCK:
             AUTH_SESSIONS[auth_token] = normalized
+        # Repair a wallet left incomplete by an interrupted signup. This is
+        # idempotent: existing balances/referrals are never reset or re-awarded.
+        register_new_user(normalized)
         wallet_summary(normalized)
     return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
             f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
