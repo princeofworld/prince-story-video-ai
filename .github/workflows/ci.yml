@@ -36,6 +36,7 @@ jobs:
           assert hasattr(module, "demo")
           # Exercise signup bonus, one-time referral reward, daily free slot and paid-credit refund.
           import tempfile
+          import os
           import app.wallet as wallet
           with tempfile.TemporaryDirectory() as wallet_dir:
               os.environ["AUTH_DB_PATH"] = str(Path(wallet_dir) / "wallet-test.sqlite3")
