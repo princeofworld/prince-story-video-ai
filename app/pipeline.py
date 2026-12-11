@@ -216,6 +216,8 @@ def generate_video(job_id, story, style, ratio, duration, update):
         with tempfile.TemporaryDirectory(prefix=f".{job_id}-", dir=str(WORK)) as temp_name:
             folder = Path(temp_name)
             clips = []
+            provider_failed = False
+            provider_configured = bool(os.getenv("VIDEO_API_URL", "").strip() and os.getenv("VIDEO_API_KEY", "").strip())
             for i, scene in enumerate(scenes):
                 update(stage=f"Generating Scene {i + 1}", current_scene=i + 1,
                        progress=8 + int(67 * i / count),
@@ -223,12 +225,17 @@ def generate_video(job_id, story, style, ratio, duration, update):
                        scene_status={"index": i + 1, "status": "generating"})
                 raw = folder / f"raw-{i + 1:02d}.mp4"
                 normalized = folder / f"scene-{i + 1:02d}.mp4"
-                try:
-                    used_provider = provider_clip(scene, raw, seconds, ratio, style)
-                except Exception:
-                    # Provider errors, quota/rate limits, or malformed responses fall back locally.
-                    used_provider = False
+                used_provider = False
+                if provider_configured and not provider_failed:
+                    try:
+                        used_provider = provider_clip(scene, raw, seconds, ratio, style)
+                    except Exception as provider_error:
+                        # A quota/error response disables further provider calls for this job.
+                        provider_failed = True
+                        update(message=f"AI video provider unavailable ({str(provider_error)[:120]}). Switching to free local scenes.")
                 if not used_provider:
+                    if not provider_configured:
+                        update(message="Free mode: creating animated local scenes with narration and subtitles.")
                     make_local_clip(scene, raw, seconds, width, height, i + 1)
                 run(["ffmpeg", "-y", "-i", str(raw), "-t", str(seconds),
                      "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
