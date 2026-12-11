@@ -206,30 +206,52 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
 LOGO_SVG=Path(__file__).parent.joinpath("assets","prince-logo.svg").read_text(encoding="utf-8").replace("<svg ", "<svg class='brand-mark' ", 1)
 
 CSS="""
-.gradio-container{max-width:1120px!important;background:#080d18!important;color:#f4f7ff!important}
-#hero{text-align:center;padding:22px 8px 18px}
-#hero .brand-mark{display:block;width:min(270px,72vw);height:auto;margin:0 auto 12px}
-#hero h1{font-size:clamp(1.85rem,5vw,3.2rem);line-height:1.12;margin:8px 0;background:linear-gradient(90deg,#82b3ff,#73e0d8);-webkit-background-clip:text;color:transparent}
-#hero p{color:#9aaac1;margin:8px auto 0;max-width:620px}
-.adslot{min-height:58px;border:1px dashed #34445d;border-radius:10px;display:grid;place-items:center;color:#7587a1;margin:12px 0 22px;font-size:11px}
-#developer-footer{border-top:1px solid #26354b;margin-top:26px;padding:22px 12px 28px;text-align:center;color:#9aaac1}
-#developer-footer .footer-brand{font-weight:800;letter-spacing:3px;color:#eaf2ff;font-size:15px;margin-bottom:8px}
-#developer-footer .contact-row{display:flex;justify-content:center;align-items:center;gap:10px 22px;flex-wrap:wrap;font-size:14px}
-#developer-footer a{color:#8fc5ff;text-decoration:none}
-#developer-footer a:hover{text-decoration:underline}
+:root{color-scheme:dark;--page:#070b14;--canvas:#0d1322;--surface:#111a2e;--surface-2:#162239;--border:#263650;--text:#f8fafc;--muted:#cbd5e1;--subtle:#94a3b8;--sky:#38bdf8;--indigo:#6366f1}
+html,body{background:var(--page)!important;color:var(--text)!important}
+.gradio-container{max-width:1120px!important;background:linear-gradient(180deg,var(--page),var(--canvas) 36%,var(--page))!important;color:var(--text)!important}
+.gradio-container,.gradio-container *{box-sizing:border-box}
+.gradio-container .prose,.gradio-container .markdown-text,.gradio-container label,.gradio-container h1,.gradio-container h2,.gradio-container h3,.gradio-container h4{color:var(--text)}
+.gradio-container p,.gradio-container small,.gradio-container .secondary-text{color:var(--muted)}
+.gradio-container .block,.gradio-container .panel,.gradio-container .form,.gradio-container .tabitem,.gradio-container .accordion{background:var(--surface)!important;border:1px solid var(--border)!important;border-radius:14px!important;box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.gradio-container .wrap,.gradio-container .gap{color:var(--text)}
+.gradio-container input,.gradio-container textarea,.gradio-container select,.gradio-container [role=combobox]{background:#0b1425!important;color:var(--text)!important;border:1px solid #33445f!important;border-radius:10px!important}
+.gradio-container input::placeholder,.gradio-container textarea::placeholder{color:#8292aa!important}
+.gradio-container input:focus,.gradio-container textarea:focus,.gradio-container select:focus{border-color:var(--sky)!important;box-shadow:0 0 0 2px rgba(56,189,248,.16)!important}
+.gradio-container button{border-radius:10px!important;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+.gradio-container button.primary,.gradio-container button[variant=primary]{background:linear-gradient(110deg,#0284c7,#4f46e5)!important;border:1px solid #38bdf8!important;color:#fff!important;font-weight:700!important;box-shadow:0 8px 22px rgba(37,99,235,.2)!important}
+.gradio-container button.primary:hover,.gradio-container button[variant=primary]:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.gradio-container button.secondary,.gradio-container button[variant=secondary]{background:#17243a!important;border:1px solid #3a4c68!important;color:var(--text)!important}
+.gradio-container button:focus-visible{outline:2px solid var(--sky)!important;outline-offset:2px}
+.gradio-container .tabs{border-bottom:1px solid var(--border)!important}
+.gradio-container .tab-nav button{color:var(--muted)!important}
+.gradio-container .tab-nav button.selected{color:var(--sky)!important;border-color:var(--sky)!important}
+#hero{text-align:center;padding:24px 8px 20px}
+#hero .brand-mark{display:block;width:min(250px,70vw);height:auto;margin:0 auto 12px;filter:drop-shadow(0 8px 22px rgba(56,189,248,.12))}
+#hero h1{font-size:clamp(1.85rem,5vw,3.2rem);line-height:1.12;margin:8px 0;background:linear-gradient(95deg,#f8fafc 8%,#7dd3fc 52%,#a5b4fc 92%);-webkit-background-clip:text;background-clip:text;color:transparent}
+#hero p{color:var(--muted);margin:8px auto 0;max-width:620px}
+.adslot{min-height:58px;border:1px dashed #34445d;border-radius:12px;display:grid;place-items:center;color:var(--subtle);background:rgba(17,26,46,.62);margin:12px 0 22px;font-size:11px;letter-spacing:.08em}
 #user-dashboard-header{align-items:flex-start!important;gap:12px!important;margin:0 0 12px}
 #user-dashboard-title{min-width:0}
 #user-menu{width:auto!important;flex:0 0 auto!important;margin-left:auto}
-#user-menu>div:first-child{border:1px solid #34445d!important;border-radius:10px!important;background:#101b2c!important;padding:4px 12px!important;min-height:40px}
+#user-menu>div:first-child{border:1px solid #3a4c68!important;border-radius:10px!important;background:#17243a!important;padding:4px 12px!important;min-height:40px}
 #user-menu button{width:100%;white-space:nowrap}
-@media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}}
-.ad-rewards-card{background:#101b2c;border:1px solid #2b405d;border-radius:12px;padding:13px 15px;margin:8px 0 14px}
-.ad-rewards-heading{font-size:16px;font-weight:700;color:#e4efff;margin-bottom:10px}
-.ad-rewards-slot{min-height:68px;display:grid;place-items:center;border:1px dashed #405572;border-radius:9px;padding:10px;overflow:hidden}
-.ad-slot-placeholder{display:flex;flex-direction:column;gap:4px;text-align:center;color:#b7c7dd;font-size:13px}
-.ad-slot-placeholder strong{color:#e4efff;font-size:14px}
-.ad-rewards-note{font-size:12px;color:#91a4bf;margin:9px 0 0;line-height:1.45}
-@media(max-width:600px){#hero{padding:16px 4px 12px}#hero .brand-mark{width:min(220px,68vw)}#developer-footer{padding:18px 8px 24px}#developer-footer .contact-row{flex-direction:column;gap:8px}}
+#credit-wallet{background:linear-gradient(145deg,#14233b,#111a2e)!important;border:1px solid #365274!important;border-left:3px solid var(--sky)!important;border-radius:14px!important;padding:15px 17px!important;margin:8px 0 14px!important}
+#credit-wallet strong{color:#f8fafc}
+#ad-rewards-panel .ad-rewards-card{background:linear-gradient(145deg,#121f35,#111a2e);border:1px solid #334763;border-radius:14px;padding:15px 16px;margin:8px 0 16px;box-shadow:0 10px 26px rgba(0,0,0,.14)}
+.ad-rewards-heading{font-size:16px;font-weight:700;color:#f8fafc;margin-bottom:10px}
+.ad-rewards-slot{min-height:68px;display:grid;place-items:center;border:1px dashed #405572;border-radius:10px;padding:10px;overflow:hidden;background:rgba(7,11,20,.32)}
+.ad-slot-placeholder{display:flex;flex-direction:column;gap:4px;text-align:center;color:var(--muted);font-size:13px}
+.ad-slot-placeholder strong{color:#f8fafc;font-size:14px}
+.ad-rewards-note{font-size:12px;color:var(--subtle);margin:9px 0 0;line-height:1.5}
+#video-workspace{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
+#story-prompt,#output-video{background:var(--surface)!important;border:1px solid var(--border)!important;border-radius:14px!important;padding:12px!important}
+#primary-generate{min-height:48px;font-size:15px!important;letter-spacing:.01em}
+#developer-footer{border-top:1px solid var(--border);margin-top:28px;padding:22px 12px 28px;text-align:center;color:var(--muted)}
+#developer-footer .footer-brand{font-weight:800;letter-spacing:3px;color:var(--text);font-size:15px;margin-bottom:8px}
+#developer-footer .contact-row{display:flex;justify-content:center;align-items:center;gap:10px 22px;flex-wrap:wrap;font-size:14px}
+#developer-footer a{color:#7dd3fc;text-decoration:none}
+#developer-footer a:hover{text-decoration:underline}
+@media(max-width:600px){#user-dashboard-header{align-items:center!important}#user-menu{min-width:54px}#hero{padding:17px 4px 13px}#hero .brand-mark{width:min(215px,66vw)}#developer-footer{padding:18px 8px 24px}#developer-footer .contact-row{flex-direction:column;gap:8px}#credit-wallet{padding:13px!important}}
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
 LEGAL="""
@@ -452,7 +474,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 with gr.Column(scale=0, min_width=58):
                     with gr.Accordion("⋮", open=False, elem_id="user-menu"):
                         logout_button = gr.Button("Logout", variant="secondary")
-            wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.")
+            wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.", elem_id="credit-wallet")
             gr.Markdown("### Account Credits")
             with gr.Column(visible=False) as admin_entry:
                 gr.Markdown("---")
@@ -488,21 +510,21 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 admin_milestone_status = gr.Markdown()
                 admin_refresh_button = gr.Button("Refresh admin dashboard")
                 admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
-            ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None))
+            ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None), elem_id="ad-rewards-panel")
 
-    with gr.Column(visible=False) as workspace_panel:
+    with gr.Column(visible=False, elem_id="video-workspace") as workspace_panel:
         gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
         with gr.Row():
             with gr.Column():
                 story = gr.Textbox(label="Your story or prompt", lines=9, max_length=12000,
-                                   placeholder="A young explorer discovers a hidden city beneath the desert…")
+                                   placeholder="A young explorer discovers a hidden city beneath the desert…", elem_id="story-prompt")
                 style = gr.Dropdown(["Cinematic", "Realistic", "Anime", "3D"], value="Cinematic", label="Visual style")
                 ratio = gr.Radio(["16:9", "9:16"], value="16:9", label="Aspect ratio")
-                go = gr.Button("✦ Generate my 40-second video", variant="primary")
+                go = gr.Button("✦ Generate my 40-second video", variant="primary", elem_id="primary-generate")
                 status = gr.Markdown("Your authenticated workspace is ready. Enter a story to begin.")
                 live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
             with gr.Column():
-                video = gr.Video(label="Your finished MP4", format="mp4")
+                video = gr.Video(label="Your finished MP4", format="mp4", elem_id="output-video")
         gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BELOW GENERATOR</div>")
         gr.HTML(HOW)
         gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BEFORE FAQ</div>")
