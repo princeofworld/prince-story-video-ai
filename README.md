@@ -37,6 +37,8 @@ The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching
 - Each account receives one free video per UTC day. Additional videos cost 20 in-app credits; failed renders are refunded.
 - The wallet shows the user's balance, personal referral code and successful referral count. Referral rewards are one-time per newly registered account.
 - Credits are promotional in-app points, not cash or a guaranteed rupee balance. Cash/UPI withdrawal is not enabled; do not advertise credits as redeemable money.
+- The **Ad Rewards & Wallet** accordion includes a demo preview flow. A preview must run for 15 seconds before one demo coin can be claimed; the server checks elapsed time and prevents duplicate claims. There is no hard daily cap in the demo UI.
+- No ad network is integrated, no real ad impression or revenue is recorded, and demo coins have no cash value. The ₹200 progress bar is explicitly pending real ad-network monetization, publisher verification and compliance review. No withdrawal or UPI payout is enabled.
 - Default concurrent renders: 1.
 - IP addresses are SHA-256 hashed before quota storage.
 - The live panel shows elapsed time, distinct active users, active rendering jobs and a configurable maximum-time target. The target is an estimate, not a guaranteed deadline.
