@@ -286,14 +286,12 @@ def _make_srt(scenes,total_seconds,path):
     path.write_text("\n".join(lines),encoding="utf-8")
 
 
-def _edge_tts(text,output):
+async def _edge_tts(text,output):
     import edge_tts
     hindi=bool(re.search(r"[\u0900-\u097F]",text))
     voice=os.getenv("EDGE_TTS_VOICE", "hi-IN-SwaraNeural" if hindi else "en-IN-NeerjaNeural")
     rate=os.getenv("EDGE_TTS_RATE","-8%")
-    async def speak():
-        await edge_tts.Communicate(text,voice,rate=rate).save(str(output))
-    asyncio.run(speak())
+    await edge_tts.Communicate(text,voice,rate=rate).save(str(output))
 
 
 def make_narration(scenes,folder,total_seconds):
@@ -301,7 +299,7 @@ def make_narration(scenes,folder,total_seconds):
     audio=folder/"voice.mp3"
     if narration:
         try:
-            _edge_tts(narration,audio)
+            asyncio.run(_edge_tts(narration,audio))
         except Exception:
             hindi=bool(re.search(r"[\u0900-\u097F]",narration))
             voice="hi" if hindi else "en-in"
