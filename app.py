@@ -29,15 +29,14 @@ ADMIN_SESSIONS_LOCK = threading.Lock()
 AUTH_SESSIONS = {}
 AUTH_SESSIONS_LOCK = threading.Lock()
 
-def session_email(auth_token, request):
-    session_hash = getattr(request, "session_hash", None) if request else None
-    if not auth_token or not session_hash:
+def session_email(auth_token, request=None):
+    # The random bearer token is scoped to the Gradio State for this browser
+    # session. Do not depend on request.session_hash: it may be absent on
+    # some Gradio event paths, which previously caused valid logins to fail.
+    if not auth_token:
         return None
     with AUTH_SESSIONS_LOCK:
-        record = AUTH_SESSIONS.get(auth_token)
-        if not record or not hmac.compare_digest(record[1], str(session_hash)):
-            return None
-        return record[0]
+        return AUTH_SESSIONS.get(auth_token)
 
 
 LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
@@ -368,11 +367,9 @@ def do_login(email, password, request: gr.Request):
     normalized = (email or "").strip().lower() if ok else None
     auth_token = None
     if ok:
-        session_hash = getattr(request, "session_hash", None)
-        if session_hash:
-            auth_token = secrets.token_urlsafe(32)
-            with AUTH_SESSIONS_LOCK:
-                AUTH_SESSIONS[auth_token] = (normalized, str(session_hash))
+        auth_token = secrets.token_urlsafe(32)
+        with AUTH_SESSIONS_LOCK:
+            AUTH_SESSIONS[auth_token] = normalized
         wallet_summary(normalized)
     return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
             f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
@@ -391,11 +388,9 @@ def do_signup(email, password, confirm, referral_code, request: gr.Request):
             return (None, "Account created, but wallet setup needs a retry. Please login.",
                     gr.update(visible=True), gr.update(visible=False), "", "Wallet will load after login.",
                     ad_rewards_panel(None), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
-        session_hash = getattr(request, "session_hash", None)
-        if session_hash:
-            auth_token = secrets.token_urlsafe(32)
-            with AUTH_SESSIONS_LOCK:
-                AUTH_SESSIONS[auth_token] = (normalized, str(session_hash))
+        auth_token = secrets.token_urlsafe(32)
+        with AUTH_SESSIONS_LOCK:
+            AUTH_SESSIONS[auth_token] = normalized
     return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
             f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
             ad_rewards_panel(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized))),
