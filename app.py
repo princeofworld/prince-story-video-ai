@@ -403,32 +403,41 @@ def admin_lock(auth_token, request: gr.Request):
     return gr.update(visible=False), "Admin panel locked."
 
 def do_login(email, password, request: gr.Request):
-    ok, message = login(email, password)
-    normalized = (email or "").strip().lower() if ok else None
     auth_token = None
-    if ok:
-        auth_token = secrets.token_urlsafe(32)
-        with AUTH_SESSIONS_LOCK:
-            AUTH_SESSIONS[auth_token] = normalized
-        try:
+    normalized = None
+    ok = False
+    try:
+        ok, message = login(email, password)
+        normalized = (email or "").strip().lower() if ok else None
+        if ok:
+            auth_token = secrets.token_urlsafe(32)
+            with AUTH_SESSIONS_LOCK:
+                AUTH_SESSIONS[auth_token] = normalized
             # Repair a wallet left incomplete by an interrupted signup. This is
             # idempotent: existing balances/referrals are never reset or re-awarded.
             register_new_user(normalized)
             wallet_summary(normalized)
-        except Exception:
+        # Build every output before returning so a dashboard/database exception
+        # cannot leave the Login button looking as if it did nothing.
+        account_text = wallet_dashboard(normalized)
+        rewards_html = ad_rewards_panel(normalized)
+        account_label_text = f"Signed in as **{normalized or ''}**" if ok else ""
+        admin_visible = bool(ok and _is_configured_admin(normalized))
+        return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
+                account_label_text, account_text, rewards_html, gr.update(visible=admin_visible),
+                gr.update(visible=False), gr.update(visible=bool(ok)))
+    except Exception as exc:
+        if auth_token:
             with AUTH_SESSIONS_LOCK:
                 AUTH_SESSIONS.pop(auth_token, None)
-            auth_token = None
-            normalized = None
-            ok = False
-            message = (
-                "Login verify ho gaya, lekin wallet database abhi available nahi hai. "
-                "Dobara Sign Up mat karo; persistent storage/database check karke Login retry karo."
-            )
-    return (auth_token, message, gr.update(visible=not ok), gr.update(visible=ok),
-            f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
-            ad_rewards_panel(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized))),
-            gr.update(visible=False), gr.update(visible=bool(ok)))
+        # Keep the user on Login and surface a useful message in the page.
+        detail = str(exc).strip().replace("\\n", " ")[:180]
+        message = ("Login/database error: " + detail) if detail else (
+            "Login abhi complete nahi hua. Database/storage unavailable hai; dobara Sign Up mat karo."
+        )
+        return (None, message, gr.update(visible=True), gr.update(visible=False),
+                "", "Wallet login ke baad load hoga.", ad_rewards_panel(None),
+                gr.update(visible=False), gr.update(visible=False), gr.update(visible=False))
 
 def do_signup(email, password, confirm, referral_code, request: gr.Request):
     ok, message = create_account(email, password, confirm)
@@ -555,9 +564,11 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     zerogpu_compatibility_button = gr.Button(visible=False)
 
     login_button.click(do_login, [login_email, login_password],
-        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel])
+        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel],
+        queue=False)
     signup_button.click(do_signup, [signup_email, signup_password, signup_confirm, signup_referral],
-        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel])
+        [auth_token, auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel, workspace_panel],
+        queue=False)
     signup_link.click(show_signup, [], [login_panel, signup_panel])
     login_link.click(show_login, [], [login_panel, signup_panel])
     logout_button.click(do_logout, [auth_token],
