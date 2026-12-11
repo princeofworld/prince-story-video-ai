@@ -15,6 +15,10 @@ def _zerogpu_startup_compatibility_probe():
 from app.pipeline import WORK, generate_video
 from app.auth import create_account, login
 from app.wallet import register_new_user, reserve_video, refund_video, wallet_summary, referral_count
+from app.ad_rewards import (
+    start_preview, preview_seconds_left, claim_completed_preview, reward_summary,
+    PREVIEW_SECONDS, WITHDRAWAL_MILESTONE_COINS,
+)
 
 LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
 MAX_ACTIVE=max(1,int(os.getenv("MAX_CONCURRENT_JOBS","1")))
@@ -195,6 +199,12 @@ CSS="""
 #developer-footer .contact-row{display:flex;justify-content:center;align-items:center;gap:10px 22px;flex-wrap:wrap;font-size:14px}
 #developer-footer a{color:#8fc5ff;text-decoration:none}
 #developer-footer a:hover{text-decoration:underline}
+.reward-card{background:#101b2c;border:1px solid #2b405d;border-radius:14px;padding:16px;margin:8px 0 14px}
+.reward-top{display:flex;align-items:center;justify-content:space-between;color:#dceaff}
+.reward-top strong{font-size:28px;color:#8fc5ff}
+.reward-track{height:10px;background:#26364d;border-radius:20px;overflow:hidden;margin:12px 0}
+.reward-fill{height:100%;background:linear-gradient(90deg,#548cff,#55d6b2);border-radius:20px}
+.reward-note{font-size:13px;color:#ffcf8a;line-height:1.5}
 @media(max-width:600px){#hero{padding:16px 4px 12px}#hero .brand-mark{width:min(220px,68vw)}#developer-footer{padding:18px 8px 24px}#developer-footer .contact-row{flex-direction:column;gap:8px}}
 """
 HOW="<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px'><div><h3>1 · Storyboard</h3><p>Split a prompt into 6–8 connected scenes.</p></div><div><h3>2 · Narrate</h3><p>Edge-TTS, eSpeak NG fallback, optional LLM and video providers.</p></div><div><h3>3 · Render</h3><p>Burn subtitles and merge an MP4 with FFmpeg.</p></div></div>"
@@ -215,6 +225,47 @@ def wallet_dashboard(email):
             f"**Successful referrals:** {invited} · Each eligible referral adds 20 credits.\n\n"
             "Daily allowance: 1 free video. Further videos cost 20 credits; failed renders are refunded.\n\n"
             "**Important:** Credits are in-app promotional points only. They are not rupees, cannot currently be withdrawn, and no UPI payout is enabled.")
+
+def ad_rewards_panel(email):
+    if not email:
+        return "<div class='reward-card'><b>Login to view your Ad Rewards balance.</b></div>"
+    coins = reward_summary(email)
+    progress = min(100, int(coins * 100 / WITHDRAWAL_MILESTONE_COINS))
+    return (
+        "<div class='reward-card'>"
+        f"<div class='reward-top'><span>Demo ad-reward coins</span><strong>{coins}</strong></div>"
+        f"<div class='reward-track'><div class='reward-fill' style='width:{progress}%'></div></div>"
+        f"<p><b>{coins} / {WITHDRAWAL_MILESTONE_COINS} demo coins</b> toward the ₹200 milestone "
+        f"({progress}% progress).</p>"
+        "<p class='reward-note'>₹200 withdrawal milestone · PENDING real ad-network monetization, "
+        "publisher verification and compliance review. This is only a progress indicator: demo coins "
+        "are not rupees and have no cash value. No withdrawal or UPI payout is available.</p>"
+        "</div>"
+    )
+
+def begin_ad_preview(email):
+    try:
+        session_id = start_preview(email)
+        return session_id, f"Demo ad preview started. Keep this tab open for {PREVIEW_SECONDS} seconds.", gr.update(interactive=False), gr.update(active=True)
+    except ValueError as exc:
+        return None, str(exc), gr.update(interactive=False), gr.update(active=False)
+
+def ad_preview_tick(email, session_id):
+    if not email or not session_id:
+        return "Start a demo preview to begin.", gr.update(interactive=False), gr.update(active=False)
+    remaining = preview_seconds_left(email, session_id)
+    if remaining is None:
+        return "Preview session ended. Start another preview if you wish.", gr.update(interactive=False), gr.update(active=False)
+    if remaining <= 0:
+        return "Preview complete. You can now claim 1 demo coin.", gr.update(interactive=True), gr.update(active=False)
+    return f"Demo preview in progress · {remaining}s remaining. Reward unlocks only after completion.", gr.update(interactive=False), gr.update(active=True)
+
+def claim_ad_preview(email, session_id):
+    try:
+        coins = claim_completed_preview(email, session_id)
+        return f"Added 1 demo coin. Balance: {coins}. No cash value or payout.", ad_rewards_panel(email), gr.update(interactive=False), gr.update(active=False), None
+    except ValueError as exc:
+        return str(exc), ad_rewards_panel(email), gr.update(interactive=False), gr.update(active=False), session_id
 
 def do_login(email, password):
     ok, message = login(email, password)
@@ -260,6 +311,14 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
         gr.Row()
         logout_button = gr.Button("Logout", variant="secondary")
         wallet_info = gr.Markdown("Wallet loading…")
+        with gr.Accordion("Ad Rewards & Wallet", open=False):
+            ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None))
+            gr.Markdown("**Demo-only preview:** complete the full 15-second preview to unlock 1 demo coin. No real ad network is connected yet; no cash or UPI payout is enabled.")
+            ad_session = gr.State(value=None)
+            ad_status = gr.Markdown("No preview started.")
+            ad_start = gr.Button("▶ Start demo ad preview", variant="secondary")
+            ad_claim = gr.Button("Claim 1 demo coin", interactive=False, variant="primary")
+            ad_timer = gr.Timer(value=1, active=False)
         gr.HTML(f"""<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
         gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
         with gr.Row():
@@ -276,8 +335,12 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
         gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div class='contact-row'><span>Mobile: <a href='tel:7842374273'>7842374273</a></span><span>Instagram: <a href='https://www.instagram.com/princeurfsmart/' target='_blank' rel='noopener noreferrer'>@princeurfsmart</a></span></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
         zerogpu_compatibility_button=gr.Button(visible=False)
     go.click(create_video,[story,style,ratio,user_session],[status,video,live],concurrency_limit=MAX_ACTIVE).then(wallet_dashboard,[user_session],[wallet_info])
-    login_button.click(do_login,[login_email,login_password],[auth_status,user_session,login_panel,signup_panel,generator_panel,wallet_info])
-    signup_button.click(do_signup,[signup_email,signup_password,signup_confirm,signup_referral],[auth_status,user_session,login_panel,signup_panel,generator_panel,wallet_info])
+    login_button.click(do_login,[login_email,login_password],[auth_status,user_session,login_panel,signup_panel,generator_panel,wallet_info]).then(ad_rewards_panel,[user_session],[ad_wallet_panel])
+    signup_button.click(do_signup,[signup_email,signup_password,signup_confirm,signup_referral],[auth_status,user_session,login_panel,signup_panel,generator_panel,wallet_info]).then(ad_rewards_panel,[user_session],[ad_wallet_panel])
+    ad_start.click(begin_ad_preview,[user_session],[ad_session,ad_status,ad_claim,ad_timer],queue=False)
+    ad_timer.tick(ad_preview_tick,[user_session,ad_session],[ad_status,ad_claim,ad_timer],queue=False)
+    ad_claim.click(claim_ad_preview,[user_session,ad_session],[ad_status,ad_wallet_panel,ad_claim,ad_timer,ad_session],queue=False)
+    logout_button.click(do_logout,[],[user_session,login_panel,generator_panel,auth_status]).then(ad_rewards_panel,[user_session],[ad_wallet_panel])
     signup_link.click(show_signup,[],[login_panel,signup_panel])
     login_link.click(show_login,[],[login_panel,signup_panel])
     logout_button.click(do_logout,[],[user_session,login_panel,generator_panel,auth_status])
