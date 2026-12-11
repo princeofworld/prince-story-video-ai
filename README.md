@@ -31,13 +31,14 @@ The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching
 - New accounts receive 20 in-app credits. A valid one-time referral code awards the referrer 20 additional credits.
 - Passwords are stored only as salted PBKDF2-HMAC-SHA256 hashes; raw passwords are never stored.
 - Never enter a Google/Gmail account password into this app. A Gmail address is only used as the account email; Google Sign-In requires a separate official OAuth integration and configured credentials.
-- Account records use persistent `/data` storage when available, otherwise local Space storage.
+- Account, wallet, referral and ad-reward records share one database. SQLite uses persistent `/data/users.sqlite3` when available (or `AUTH_DB_PATH`); set `DATABASE_URL` to `sqlite:////data/users.sqlite3` or an external `postgresql://...` URL for PostgreSQL (requires the included psycopg driver). `AUTH_DATABASE_URL` is also accepted as an alias.
+- Login is bound to an opaque server-side session token; logout invalidates that token. Guest visitors can still generate videos without signing up, subject to the IP-based daily limit.
 
 ## Usage limits and live status
 - Each account receives one free video per UTC day. Additional videos cost 20 in-app credits; failed renders are refunded.
 - The wallet shows the user's balance, personal referral code and successful referral count. Referral rewards are one-time per newly registered account.
 - Credits are promotional in-app points, not cash or a guaranteed rupee balance. Cash/UPI withdrawal is not enabled; do not advertise credits as redeemable money.
-- The **Ad Rewards & Wallet** accordion includes a demo preview flow. A preview must run for 15 seconds before one demo coin can be claimed; the server checks elapsed time and prevents duplicate claims. There is no hard daily cap in the demo UI.
+- Signed-in users see only their own Ad Rewards coin balance, the ₹200 milestone counter/status and a timestamped history of completed demo previews. A preview must run for 15 seconds before one demo coin can be claimed; the server checks elapsed time and prevents duplicate claims. Guest users cannot access personal reward records.
 - No ad network is integrated, no real ad impression or revenue is recorded, and demo coins have no cash value. The ₹200 progress bar is explicitly pending real ad-network monetization, publisher verification and compliance review. No withdrawal or UPI payout is enabled.
 - Default concurrent renders: 1.
 - IP addresses are SHA-256 hashed before quota storage.
@@ -55,11 +56,11 @@ The workflow `.github/workflows/sync-huggingface.yml` pushes `main` to https://h
 - `FREEMODEL_API_KEY`, `FREEMODEL_BASE_URL`, `FREEMODEL_MODEL`, `FREEMODEL_IMAGE_MODEL`
 - `EDGE_TTS_VOICE`, `EDGE_TTS_RATE`
 - `DAILY_GENERATION_LIMIT`, `MAX_CONCURRENT_JOBS`, `MAX_EXPECTED_RENDER_SECONDS`, `OUTPUT_RETENTION_HOURS`
-- `OUTPUT_DIR`, `QUOTA_DB_PATH`, `AUTH_DB_PATH`
-- `PRINCE_ADMIN_EMAIL` (exact email used by the Prince admin account) and `PRINCE_ADMIN_PASSKEY` (strong secret stored only as a Space secret). Both are required; no default passkey exists.
+- `OUTPUT_DIR`, `QUOTA_DB_PATH`, `AUTH_DB_PATH`, `DATABASE_URL` (or `AUTH_DATABASE_URL`)
+- `PRINCE_ADMIN_EMAIL` (exact email used by the Prince admin account) and `ADMIN_PASSKEY` (strong secret stored only as a Space secret; legacy `PRINCE_ADMIN_PASSKEY` is accepted). Both are required; no default passkey exists.
 
 ## Admin-only wallet and website ad placements
-- A separate **Admin-only Wallet Management** panel is offered only after login with the exact `PRINCE_ADMIN_EMAIL` account and successful `PRINCE_ADMIN_PASSKEY` verification. The passkey is checked server-side using constant-time comparison; an in-memory server session gate protects refresh and adjustment callbacks. Restarting the Space locks admin sessions.
+- A separate **Admin-only Wallet Management** panel is offered only after login with the exact `PRINCE_ADMIN_EMAIL` account and successful `ADMIN_PASSKEY` verification. The passkey is checked server-side using constant-time comparison; an in-memory server session gate protects refresh and adjustment callbacks. Restarting the Space locks admin sessions.
 - The admin panel can inspect promotional credit balances and apply audited positive/negative in-app credit adjustments. It cannot issue cash, UPI transfers or withdrawals. Regular accounts do not receive the admin entry or panel.
 - Website display-ad placeholders are reserved in non-blocking locations above and below the generator. They do not cover the story form, progress, elapsed-time readout or finished MP4. These are placeholders only: an ad-network account, approved tags and publisher verification are still needed before revenue exists. Actual publisher revenue share depends on the network's terms; a placeholder cannot guarantee 100% revenue.
 
