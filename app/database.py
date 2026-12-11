@@ -39,7 +39,7 @@ def _copy_legacy_database(source_path, target_path):
 
 
 def _sqlite_path():
-    configured = (os.getenv("AUTH_DB_PATH") or "").strip()
+    configured = (os.getenv("AUTH_DB_PATH") or os.getenv("PRINCE_DB_PATH") or "").strip()
     if configured:
         path = Path(configured).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,8 +76,10 @@ def _sqlite_path():
     path = Path(__file__).resolve().parent.parent / "users.sqlite3"
     logging.warning(
         "Prince account storage is using non-persistent local path %s. "
-        "Configure Hugging Face persistent storage at /data, AUTH_DB_PATH, "
-        "or DATABASE_URL to retain accounts and credits across rebuilds.",
+        "WARNING: /data is not mounted/writable. Accounts and credits are currently "
+        "using ephemeral local storage and can be lost on rebuild. Attach Hugging Face "
+        "Persistent Storage at /data, or configure AUTH_DB_PATH/PRINCE_DB_PATH or "
+        "DATABASE_URL/AUTH_DATABASE_URL/PRINCE_DATABASE_URL.",
         path,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -142,7 +144,7 @@ class _EmptyCursor:
 
 
 def connect(timeout=20, isolation_level=None, **kwargs):
-    url = (os.getenv("DATABASE_URL") or os.getenv("AUTH_DATABASE_URL") or "").strip()
+    url = (os.getenv("DATABASE_URL") or os.getenv("AUTH_DATABASE_URL") or os.getenv("PRINCE_DATABASE_URL") or "").strip()
     if not url:
         db = sqlite3.connect(_sqlite_path(), timeout=timeout, isolation_level=isolation_level)
         db.execute(f"PRAGMA busy_timeout={int(timeout * 1000)}")
