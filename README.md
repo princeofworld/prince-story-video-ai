@@ -17,7 +17,7 @@ A free native Gradio Space that turns a story into a narrated, subtitled video o
 
 ## Rendering pipeline
 - Gemini (`GEMINI_API_KEY`) creates the storyboard first; FreeModel (`FREEMODEL_API_KEY`) is the automatic second provider. If both are unavailable, a local storyboard is created.
-- The **3D** style renders an actual scene image for every scene. When explicitly configured and supported, optional Gemini or FreeModel image-generation models are tried first; failures automatically fall back to a locally rendered, shaded 3D-style environment with depth layers, scene-specific objects, lighting and FFmpeg camera motion. It does not fall back to text prompt cards.
+- The **3D** style renders actual perspective-projected 3D mesh geometry on CPU for every scene: shaded polygon meshes, volumetric character parts, buildings or trees, a ground plane, camera perspective, directional lighting and depth ordering. Optional Gemini or FreeModel image-generation models are tried first when explicitly configured; if unavailable or unsuccessful, the local mesh renderer is used. It does not substitute flat prompt cards.
 - Other visual styles use the same zero-cost local image-rendering pipeline when no external media provider is configured.
 - Hindi narration uses Edge-TTS Hindi voice for Devanagari text; Latin-script Hinglish uses an Indian English voice. If Edge-TTS is unavailable, eSpeak NG/eSpeak is selected with a matching Hindi or Indian English voice.
 - FFmpeg stitches 6–8 scenes into an approximately 40-second MP4 and burns timed subtitles into the video.
