@@ -1,4 +1,4 @@
-import hashlib, hmac, os, queue, shutil, sqlite3, threading, time, uuid
+import hashlib, hmac, html, os, queue, shutil, sqlite3, threading, time, uuid
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,12 +17,23 @@ from app.auth import create_account, login
 from app.wallet import register_new_user, reserve_video, refund_video, wallet_summary, referral_count
 from app.ad_rewards import (
     start_preview, preview_seconds_left, claim_completed_preview, reward_summary,
-    PREVIEW_SECONDS, WITHDRAWAL_MILESTONE_COINS,
+    PREVIEW_SECONDS, WITHDRAWAL_MILESTONE_COINS, reward_history,
 )
 from app.admin_wallet import overview as admin_wallet_overview, adjust_credits as admin_adjust_credits
 
 ADMIN_SESSIONS = set()
 ADMIN_SESSIONS_LOCK = threading.Lock()
+
+USER_SESSIONS = {}
+USER_SESSIONS_LOCK = threading.Lock()
+
+def session_email(request):
+    session_hash = getattr(request, "session_hash", None) if request else None
+    if not session_hash:
+        return None
+    with USER_SESSIONS_LOCK:
+        return USER_SESSIONS.get(session_hash)
+
 
 LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
 MAX_ACTIVE=max(1,int(os.getenv("MAX_CONCURRENT_JOBS","1")))
@@ -111,83 +122,87 @@ def cleanup():
     with closing(sqlite3.connect(DB,timeout=10)) as db:
         db.execute("DELETE FROM daily_usage WHERE day < ?",(datetime.now(timezone.utc).date().isoformat(),)); db.commit()
 
-def create_video(story,style,ratio,user_email,request:gr.Request):
+def create_video(story, style, ratio, request: gr.Request):
     global ACTIVE
-    story=(story or "").strip()
-    if not user_email:
-        yield "Please login to generate a video.",None,""
+    story = (story or "").strip()
+    email = session_email(request)
+    if len(story) < 10:
+        yield "Enter at least 10 characters of story text.", None, ""
         return
-    if len(story)<10:
-        yield "Enter at least 10 characters of story text.",None,""
-        return
-    ip=ip_for(request)
+    ip = ip_for(request)
     with LOCK:
-        if ACTIVE>=MAX_ACTIVE:
-            yield "⏳ Free Space is busy. Retry shortly; no credits were charged.",None,""
+        if ACTIVE >= MAX_ACTIVE:
+            yield "⏳ Free Space is busy. Retry shortly; no credits were charged.", None, ""
             return
-        ACTIVE+=1
-    job=uuid.uuid4().hex
+        ACTIVE += 1
+    job = uuid.uuid4().hex
     try:
-        reservation, charged = reserve_video(user_email, job)
+        if email:
+            reservation, charged = reserve_video(email, job)
+        else:
+            reserve(ip)
+            reservation, charged = "guest", 0
     except ValueError as exc:
         with LOCK:
-            ACTIVE=max(0,ACTIVE-1)
-        yield "⛔ "+str(exc),None,""
+            ACTIVE = max(0, ACTIVE - 1)
+        yield "⛔ " + str(exc), None, ""
         return
-    started_at=time.monotonic()
-    events=queue.Queue()
-    result={}
-    active_job_start(job,ip)
+    started_at = time.monotonic()
+    events = queue.Queue()
+    result = {}
+    active_job_start(job, ip)
 
     def update(**v):
-        events.put({"stage":str(v.get("stage","Working")),"progress":int(v.get("progress",0) or 0),"message":str(v.get("message","Rendering…"))})
+        events.put({"stage": str(v.get("stage", "Working")),
+                    "progress": int(v.get("progress", 0) or 0),
+                    "message": str(v.get("message", "Rendering…"))})
 
     def worker():
         global ACTIVE
         try:
-            generate_video(job,story,style,ratio,40,update)
-            output=WORK/job/"final.mp4"
+            generate_video(job, story, style, ratio, 40, update)
+            output = WORK / job / "final.mp4"
             if not output.is_file():
                 raise RuntimeError("MP4 output was not created.")
-            result["path"]=str(output)
+            result["path"] = str(output)
         except Exception as exc:
-            result["error"]=str(exc)[:400]
+            result["error"] = str(exc)[:400]
         finally:
             active_job_end(job)
             with LOCK:
-                ACTIVE=max(0,ACTIVE-1)
+                ACTIVE = max(0, ACTIVE - 1)
             try:
                 cleanup()
             except Exception:
                 pass
             events.put(None)
 
-    threading.Thread(target=worker,daemon=True).start()
-    allowance = "today’s free video" if reservation == "daily_free" else f"{charged} credits charged"
-    yield f"**Accepted · {allowance}**\n\nCreating 6–8 scenes (~40 seconds)…",None,live_readout(started_at)
-    latest_stage="Starting"
-    latest_progress=0
-    latest_message="Preparing the render…"
+    threading.Thread(target=worker, daemon=True).start()
+    allowance = ("Guest access · IP daily allowance" if not email else
+                 ("today’s free video" if reservation == "daily_free" else f"{charged} credits charged"))
+    yield f"**Accepted · {allowance}**\\n\\nCreating 6–8 scenes (~40 seconds)…", None, live_readout(started_at)
+    latest_stage, latest_progress, latest_message = "Starting", 0, "Preparing the render…"
     while True:
         try:
-            item=events.get(timeout=1)
+            item = events.get(timeout=1)
         except queue.Empty:
-            status=f"**{latest_stage} · {latest_progress}%**\n\n{latest_message}\n\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
-            yield status,None,live_readout(started_at,message="Live render status updates every second.")
+            status = f"**{latest_stage} · {latest_progress}%**\\n\\n{latest_message}\\n\\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
+            yield status, None, live_readout(started_at, message="Live render status updates every second.")
             continue
         if item is None:
             break
-        latest_stage=item["stage"]
-        latest_progress=item["progress"]
-        latest_message=item["message"]
-        status=f"**{latest_stage} · {latest_progress}%**\n\n{latest_message}\n\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
-        yield status,None,live_readout(started_at,message="Live render status updates every second.")
+        latest_stage, latest_progress, latest_message = item["stage"], item["progress"], item["message"]
+        status = f"**{latest_stage} · {latest_progress}%**\\n\\n{latest_message}\\n\\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
+        yield status, None, live_readout(started_at, message="Live render status updates every second.")
 
     if result.get("error"):
-        refund_video(user_email, job, reservation)
-        yield "❌ "+result["error"]+"\n\nYour video allowance/credits were refunded. Optional image-provider errors automatically fall back to the built-in CPU 3D mesh renderer.",None,live_readout(started_at,"Failed")
+        if email:
+            refund_video(email, job, reservation)
+        else:
+            refund(ip)
+        yield "❌ " + result["error"] + "\\n\\nYour allowance/credits were refunded. Optional image-provider errors automatically fall back to the built-in CPU 3D mesh renderer.", None, live_readout(started_at, "Failed")
     else:
-        yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. Temporary processing files were cleaned.",result["path"],live_readout(started_at,"Completed")
+        yield "✅ **Video ready · 100%**\\n\\nYour MP4 is ready. Temporary processing files were cleaned.", result["path"], live_readout(started_at, "Completed")
 
 LOGO_SVG=Path(__file__).parent.joinpath("assets","prince-logo.svg").read_text(encoding="utf-8").replace("<svg ", "<svg class='brand-mark' ", 1)
 
@@ -232,31 +247,43 @@ def wallet_dashboard(email):
 
 def ad_rewards_panel(email):
     if not email:
-        return "<div class='reward-card'><b>Login to view your Ad Rewards balance.</b></div>"
+        return "<div class='reward-card'><b>Login to view your personal Ad Rewards history.</b></div>"
     coins = reward_summary(email)
     progress = min(100, int(coins * 100 / WITHDRAWAL_MILESTONE_COINS))
+    milestone = ("Milestone counter reached · eligibility still pending provider verification and compliance."
+                 if coins >= WITHDRAWAL_MILESTONE_COINS else
+                 "In progress · the ₹200 counter is not a cash balance or withdrawal approval.")
+    history = reward_history(email)
+    rows = "".join(
+        "<tr><td>" + html.escape(str(row[2])) + "</td><td>" +
+        html.escape(str(row[1]).replace("_", " ").title()) + "</td><td>+" +
+        html.escape(str(row[0])) + "</td></tr>" for row in history
+    ) or "<tr><td colspan='3'>No completed demo previews yet.</td></tr>"
     return (
         "<div class='reward-card'>"
-        f"<div class='reward-top'><span>Demo ad-reward coins</span><strong>{coins}</strong></div>"
+        f"<div class='reward-top'><span>Personal demo ad-reward coins</span><strong>{coins}</strong></div>"
         f"<div class='reward-track'><div class='reward-fill' style='width:{progress}%'></div></div>"
-        f"<p><b>{coins} / {WITHDRAWAL_MILESTONE_COINS} demo coins</b> toward the ₹200 milestone "
-        f"({progress}% progress).</p>"
-        "<p class='reward-note'>₹200 withdrawal milestone · PENDING real ad-network monetization, "
-        "publisher verification and compliance review. This is only a progress indicator: demo coins "
-        "are not rupees and have no cash value. No withdrawal or UPI payout is available.</p>"
-        "</div>"
+        f"<p><b>{coins} / {WITHDRAWAL_MILESTONE_COINS} demo coins</b> toward the ₹200 milestone ({progress}% progress).</p>"
+        f"<p class='reward-note'>{html.escape(milestone)} Demo coins are not rupees and have no cash value. No withdrawal or UPI payout is available.</p>"
+        "<h4>Completed ad-preview history</h4><div style='overflow-x:auto'><table style='width:100%;text-align:left'><thead><tr><th>Date (UTC)</th><th>Event</th><th>Coins</th></tr></thead><tbody>"
+        + rows + "</tbody></table></div>"
+        "<p class='reward-note'>These are completed demo previews, not verified third-party ad impressions. No live ad network is connected.</p></div>"
     )
 
-def begin_ad_preview(email):
+def begin_ad_preview(request: gr.Request):
+    email = session_email(request)
+    if not email:
+        return None, "Login required for personal Ad Rewards.", gr.update(interactive=False), gr.update(active=False)
     try:
         session_id = start_preview(email)
         return session_id, f"Demo ad preview started. Keep this tab open for {PREVIEW_SECONDS} seconds.", gr.update(interactive=False), gr.update(active=True)
     except ValueError as exc:
         return None, str(exc), gr.update(interactive=False), gr.update(active=False)
 
-def ad_preview_tick(email, session_id):
+def ad_preview_tick(session_id, request: gr.Request):
+    email = session_email(request)
     if not email or not session_id:
-        return "Start a demo preview to begin.", gr.update(interactive=False), gr.update(active=False)
+        return "Login and start a demo preview to begin.", gr.update(interactive=False), gr.update(active=False)
     remaining = preview_seconds_left(email, session_id)
     if remaining is None:
         return "Preview session ended. Start another preview if you wish.", gr.update(interactive=False), gr.update(active=False)
@@ -264,10 +291,13 @@ def ad_preview_tick(email, session_id):
         return "Preview complete. You can now claim 1 demo coin.", gr.update(interactive=True), gr.update(active=False)
     return f"Demo preview in progress · {remaining}s remaining. Reward unlocks only after completion.", gr.update(interactive=False), gr.update(active=True)
 
-def claim_ad_preview(email, session_id):
+def claim_ad_preview(session_id, request: gr.Request):
+    email = session_email(request)
+    if not email:
+        raise gr.Error("Please login before claiming a personal reward.")
     try:
         coins = claim_completed_preview(email, session_id)
-        return f"Added 1 demo coin. Balance: {coins}. No cash value or payout.", ad_rewards_panel(email), gr.update(interactive=False), gr.update(active=False), None
+        return f"Added 1 demo coin. Personal balance: {coins}. No cash value or payout.", ad_rewards_panel(email), gr.update(interactive=False), gr.update(active=False), None
     except ValueError as exc:
         return str(exc), ad_rewards_panel(email), gr.update(interactive=False), gr.update(active=False), session_id
 
@@ -275,48 +305,49 @@ def _is_configured_admin(email):
     expected = os.getenv("PRINCE_ADMIN_EMAIL", "").strip().lower()
     return bool(expected and email and hmac.compare_digest(expected, email.strip().lower()))
 
-def _admin_session_ok(email, request):
+def _admin_session_ok(request):
+    email = session_email(request)
     session_hash = getattr(request, "session_hash", None) if request else None
     with ADMIN_SESSIONS_LOCK:
         return bool(_is_configured_admin(email) and session_hash and session_hash in ADMIN_SESSIONS)
 
-def admin_unlock(email, passkey, request: gr.Request):
-    configured_key = os.getenv("PRINCE_ADMIN_PASSKEY", "")
+def admin_unlock(passkey, request: gr.Request):
+    email = session_email(request)
+    configured_key = os.getenv("ADMIN_PASSKEY", "") or os.getenv("PRINCE_ADMIN_PASSKEY", "")
     if not _is_configured_admin(email) or not configured_key or not passkey or not hmac.compare_digest(configured_key, str(passkey)):
         return "Admin verification failed.", gr.update(visible=False), ""
     session_hash = getattr(request, "session_hash", None)
     if not session_hash:
-        return "Secure admin session unavailable. Please reload and login again.", gr.update(visible=False), ""
+        return "Secure admin session unavailable. Reload and login again.", gr.update(visible=False), ""
     with ADMIN_SESSIONS_LOCK:
         ADMIN_SESSIONS.add(session_hash)
-    return "Admin access verified for this session.", gr.update(visible=True), admin_wallet_dashboard(email, request)
+    return "Admin access verified for this session.", gr.update(visible=True), admin_wallet_dashboard(request)
 
-def admin_wallet_dashboard(email, request):
-    if not _admin_session_ok(email, request):
+def admin_wallet_dashboard(request: gr.Request):
+    if not _admin_session_ok(request):
         raise gr.Error("Admin permission required.")
     data = admin_wallet_overview()
     lines = [
         "### Prince · Admin Wallet",
         f"**Accounts:** {data['users']} · **Total promotional credits:** {data['credits']} · **Demo ad coins:** {data['ad_coins']}",
-        "",
-        "**Recent account wallets**",
-        "| Account | Credits | Created |",
-        "|---|---:|---|",
+        "", "**Recent account wallets**", "| Account | Credits | Created |", "|---|---:|---|",
     ]
     lines.extend(f"| {row[0]} | {row[1]} | {row[2]} |" for row in data["wallets"])
     lines += ["", "**Recent admin adjustments**", "| Admin | Account | Change | Reason | Date |", "|---|---|---:|---|---|"]
     lines.extend(f"| {r[0]} | {r[1]} | {r[2]:+d} | {r[3]} | {r[4]} |" for r in data["audit"])
-    lines += ["", "*Admin controls apply only to non-cash promotional credits. No cash, UPI or withdrawal operation exists.*"]
-    return "\n".join(lines)
+    lines += ["", "*Promotional credits only. No cash, UPI or withdrawal operation exists.*",
+              "*Display-ad controls are unavailable until a real approved ad provider is integrated.*"]
+    return "\\n".join(lines)
 
-def admin_adjust(email, target_email, amount, reason, request: gr.Request):
-    if not _admin_session_ok(email, request):
+def admin_adjust(target_email, amount, reason, request: gr.Request):
+    if not _admin_session_ok(request):
         raise gr.Error("Admin permission required.")
+    email = session_email(request)
     try:
         balance = admin_adjust_credits(email, target_email, amount, reason)
-        return f"Updated {target_email.strip().lower()} promotional balance: {balance} credits.", admin_wallet_dashboard(email, request)
+        return f"Updated {target_email.strip().lower()} promotional balance: {balance} credits.", admin_wallet_dashboard(request)
     except ValueError as exc:
-        return str(exc), admin_wallet_dashboard(email, request)
+        return str(exc), admin_wallet_dashboard(request)
 
 def admin_lock(request: gr.Request):
     session_hash = getattr(request, "session_hash", None)
@@ -325,105 +356,115 @@ def admin_lock(request: gr.Request):
             ADMIN_SESSIONS.discard(session_hash)
     return gr.update(visible=False), "Admin panel locked."
 
-def do_login(email, password):
+def do_login(email, password, request: gr.Request):
     ok, message = login(email, password)
     normalized = (email or "").strip().lower() if ok else None
     if ok:
+        session_hash = getattr(request, "session_hash", None)
+        if session_hash:
+            with USER_SESSIONS_LOCK:
+                USER_SESSIONS[session_hash] = normalized
         wallet_summary(normalized)
-    return message, normalized, gr.update(visible=not ok), gr.update(visible=False), gr.update(visible=ok), wallet_dashboard(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized)))
+    return (message, gr.update(visible=not ok), gr.update(visible=ok),
+            f"Signed in as **{normalized or ''}**", wallet_dashboard(normalized),
+            ad_rewards_panel(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized))),
+            gr.update(visible=False))
 
-def do_signup(email, password, confirm, referral_code):
+def do_signup(email, password, confirm, referral_code, request: gr.Request):
     ok, message = create_account(email, password, confirm)
     normalized = (email or "").strip().lower() if ok else None
     if ok:
-        register_new_user(normalized, referral_code)
-    return message, normalized, gr.update(visible=not ok), gr.update(visible=False), gr.update(visible=ok), wallet_dashboard(normalized), gr.update(visible=bool(ok and _is_configured_admin(normalized)))
+        try:
+            register_new_user(normalized, referral_code)
+            wallet_summary(normalized)
+        except Exception:
+            return ("Account cwith gr.Blocks(title="Prince Story Video AI") as demo:
+    auth_status = gr.Markdown("**Guest mode:** You can create a video without an account. Login to view your personal wallet and Ad Rewards.")
+    with gr.Row():
+        with gr.Column(visible=True) as auth_panel:
+            with gr.Column(visible=True) as login_panel:
+                gr.Markdown("## Login")
+                login_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
+                login_password = gr.Textbox(label="App password", type="password")
+                login_button = gr.Button("Login", variant="primary")
+                signup_link = gr.Button("Create account / Sign up")
+            with gr.Column(visible=False) as signup_panel:
+                gr.Markdown("## Create account")
+                gr.Markdown("Use a separate password for this app. Never enter your Google/Gmail password here.")
+                signup_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
+                signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
+                signup_confirm = gr.Textbox(label="Confirm password", type="password")
+                signup_referral = gr.Textbox(label="Referral code (optional)")
+                signup_button = gr.Button("Create account", variant="primary")
+                login_link = gr.Button("Already registered? Login")
+        with gr.Column(visible=False) as account_panel:
+            account_label = gr.Markdown()
+            logout_button = gr.Button("Logout", variant="secondary")
+            wallet_info = gr.Markdown("Your wallet will appear here.")
+            with gr.Column(visible=False) as admin_entry:
+                gr.Markdown("### Admin access · Prince only")
+                admin_passkey = gr.Textbox(label="Admin passkey", type="password")
+                admin_unlock_button = gr.Button("Unlock admin wallet", variant="secondary")
+                admin_status = gr.Markdown("Admin panel is locked.")
+            with gr.Column(visible=False) as admin_panel:
+                gr.Markdown("## Admin-only Wallet Management")
+                admin_wallet_view = gr.Markdown("Locked.")
+                with gr.Row():
+                    admin_target_email = gr.Textbox(label="Account email")
+                    admin_credit_amount = gr.Number(label="Credit adjustment (+/-)", precision=0)
+                admin_adjust_reason = gr.Textbox(label="Audit reason", max_lines=2)
+                admin_adjust_button = gr.Button("Apply promotional credit adjustment", variant="primary")
+                admin_adjust_status = gr.Markdown()
+                admin_refresh_button = gr.Button("Refresh admin wallet")
+                admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
+            with gr.Accordion("Personal Ad Rewards & Wallet", open=False):
+                ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None))
+                gr.Markdown("**Demo-only:** complete a 15-second preview to record one demo coin. No live ad network or cash/UPI payout is connected.")
+                ad_session = gr.State(value=None)
+                ad_status = gr.Markdown("No preview started.")
+                ad_start = gr.Button("▶ Start demo ad preview", variant="secondary")
+                ad_claim = gr.Button("Claim 1 demo coin", interactive=False, variant="primary")
+                ad_timer = gr.Timer(value=1, active=False)
 
-def show_signup():
-    return gr.update(visible=False), gr.update(visible=True)
+    gr.HTML(f"<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>")
+    gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
+    with gr.Row():
+        with gr.Column():
+            story = gr.Textbox(label="Your story or prompt", lines=9, max_length=12000,
+                               placeholder="A young explorer discovers a hidden city beneath the desert…")
+            style = gr.Dropdown(["Cinematic", "Realistic", "Anime", "3D"], value="Cinematic", label="Visual style")
+            ratio = gr.Radio(["16:9", "9:16"], value="16:9", label="Aspect ratio")
+            go = gr.Button("✦ Generate my 40-second video", variant="primary")
+            status = gr.Markdown("Guest access enabled · 3 videos per IP per UTC day. Sign in for your account allowance and wallet.")
+            live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \\n\\n**Max time target:** 05:00")
+        with gr.Column():
+            video = gr.Video(label="Your finished MP4", format="mp4")
+    gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BELOW GENERATOR</div>")
+    gr.HTML(HOW)
+    with gr.Accordion("Examples · FAQ · Privacy · Terms", open=False):
+        gr.HTML(LEGAL)
+    gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div class='contact-row'><span>Mobile: <a href='tel:7842374273'>7842374273</a></span><span>Instagram: <a href='https://www.instagram.com/princeurfsmart/' target='_blank' rel='noopener noreferrer'>@princeurfsmart</a></span></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
+    zerogpu_compatibility_button = gr.Button(visible=False)
 
-def show_login():
-    return gr.update(visible=True), gr.update(visible=False)
+    login_button.click(do_login, [login_email, login_password],
+        [auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel])
+    signup_button.click(do_signup, [signup_email, signup_password, signup_confirm, signup_referral],
+        [auth_status, auth_panel, account_panel, account_label, wallet_info, ad_wallet_panel, admin_entry, admin_panel])
+    signup_link.click(show_signup, [], [login_panel, signup_panel])
+    login_link.click(show_login, [], [login_panel, signup_panel])
+    logout_button.click(do_logout, [], [auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status])
+    go.click(create_video, [story, style, ratio], [status, video, live], concurrency_limit=MAX_ACTIVE).then(refresh_wallet, [], [wallet_info])
+    admin_unlock_button.click(admin_unlock, [admin_passkey], [admin_status, admin_panel, admin_wallet_view], queue=False)
+    admin_adjust_button.click(admin_adjust, [admin_target_email, admin_credit_amount, admin_adjust_reason],
+                              [admin_adjust_status, admin_wallet_view], queue=False)
+    admin_refresh_button.click(admin_wallet_dashboard, [], [admin_wallet_view], queue=False)
+    admin_lock_button.click(admin_lock, [], [admin_panel, admin_status], queue=False)
+    ad_start.click(begin_ad_preview, [], [ad_session, ad_status, ad_claim, ad_timer], queue=False)
+    ad_timer.tick(ad_preview_tick, [ad_session], [ad_status, ad_claim, ad_timer], queue=False)
+    ad_claim.click(claim_ad_preview, [ad_session], [ad_status, ad_wallet_panel, ad_claim, ad_timer, ad_session], queue=False)
+    zerogpu_compatibility_button.click(_zerogpu_startup_compatibility_probe, inputs=[], outputs=[])
 
-def do_logout(request: gr.Request):
-    admin_lock(request)
-    return None, gr.update(visible=True), gr.update(visible=False), "Logged out.", gr.update(visible=False), gr.update(visible=False)
-
-with gr.Blocks(title="Prince Story Video AI") as demo:
-    user_session = gr.State(value=None)
-    auth_status = gr.Markdown("**Login or create an account to continue.**")
-    with gr.Column(visible=True) as login_panel:
-        gr.Markdown("## Welcome back\nLogin with your email and Prince Story Video AI password. You can use your Gmail address.")
-        login_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
-        login_password = gr.Textbox(label="Password", type="password")
-        login_button = gr.Button("Login", variant="primary")
-        signup_link = gr.Button("Create account")
-    with gr.Column(visible=False) as signup_panel:
-        gr.Markdown("## Create your account\nUse your email address and create a separate password for this app. **Never enter your Google/Gmail password here.**")
-        signup_email = gr.Textbox(label="Email / Gmail", placeholder="you@gmail.com")
-        signup_password = gr.Textbox(label="Create password (10+ characters)", type="password")
-        signup_confirm = gr.Textbox(label="Confirm password", type="password")
-        signup_referral = gr.Textbox(label="Referral code (optional)", placeholder="Enter friend's referral code")
-        signup_button = gr.Button("Create account", variant="primary")
-        login_link = gr.Button("Already have an account? Login")
-    with gr.Column(visible=False) as generator_panel:
-        gr.Row()
-        logout_button = gr.Button("Logout", variant="secondary")
-        wallet_info = gr.Markdown("Wallet loading…")
-        with gr.Column(visible=False) as admin_entry:
-            gr.Markdown("### Admin access · Prince only")
-            admin_passkey = gr.Textbox(label="Admin passkey", type="password")
-            admin_unlock_button = gr.Button("Unlock admin wallet", variant="secondary")
-            admin_status = gr.Markdown("Admin panel is locked.")
-        with gr.Column(visible=False) as admin_panel:
-            gr.Markdown("## Admin-only Wallet Management")
-            admin_wallet_view = gr.Markdown("Locked.")
-            with gr.Row():
-                admin_target_email = gr.Textbox(label="Account email")
-                admin_credit_amount = gr.Number(label="Credit adjustment (+/-)", precision=0)
-            admin_adjust_reason = gr.Textbox(label="Audit reason", max_lines=2)
-            admin_adjust_button = gr.Button("Apply promotional credit adjustment", variant="primary")
-            admin_adjust_status = gr.Markdown()
-            admin_refresh_button = gr.Button("Refresh admin wallet")
-            admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
-        with gr.Accordion("Ad Rewards & Wallet", open=False):
-            ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None))
-            gr.Markdown("**Demo-only preview:** complete the full 15-second preview to unlock 1 demo coin. No real ad network is connected yet; no cash or UPI payout is enabled.")
-            ad_session = gr.State(value=None)
-            ad_status = gr.Markdown("No preview started.")
-            ad_start = gr.Button("▶ Start demo ad preview", variant="secondary")
-            ad_claim = gr.Button("Claim 1 demo coin", interactive=False, variant="primary")
-            ad_timer = gr.Timer(value=1, active=False)
-        gr.HTML(f"""<div id='hero'>{LOGO_SVG}<h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>""")
-        gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
-        with gr.Row():
-            with gr.Column():
-                story=gr.Textbox(label="Your story or prompt",lines=9,max_length=12000,placeholder="A young explorer discovers a hidden city beneath the desert…")
-                style=gr.Dropdown(["Cinematic","Realistic","Anime","3D"],value="Cinematic",label="Visual style")
-                ratio=gr.Radio(["16:9","9:16"],value="16:9",label="Aspect ratio")
-                go=gr.Button("✦ Generate my 40-second video",variant="primary")
-                status=gr.Markdown("Ready · 1 free video per account each UTC day · 20 credits per additional video.")
-                live=gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
-            with gr.Column(): video=gr.Video(label="Your finished MP4",format="mp4")
-        gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BELOW GENERATOR</div>")
-        gr.HTML(HOW)
-        with gr.Accordion("Examples · FAQ · Privacy · Terms",open=False): gr.HTML(LEGAL)
-        gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div class='contact-row'><span>Mobile: <a href='tel:7842374273'>7842374273</a></span><span>Instagram: <a href='https://www.instagram.com/princeurfsmart/' target='_blank' rel='noopener noreferrer'>@princeurfsmart</a></span></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
-        zerogpu_compatibility_button=gr.Button(visible=False)
-    go.click(create_video,[story,style,ratio,user_session],[status,video,live],concurrency_limit=MAX_ACTIVE).then(wallet_dashboard,[user_session],[wallet_info])
-    login_button.click(do_login,[login_email,login_password],[auth_status,user_session,login_panel,signup_panel,generator_panel,wallet_info,admin_entry]).then(ad_rewards_panel,[user_session],[ad_wallet_panel])
-    signup_button.click(do_signup,[signup_email,signup_password,signup_confirm,signup_referral],[auth_status,user_session,login_panel,signup_panel,generator_panel,wallet_info,admin_entry]).then(ad_rewards_panel,[user_session],[ad_wallet_panel])
-    admin_unlock_button.click(admin_unlock,[user_session,admin_passkey],[admin_status,admin_panel,admin_wallet_view],queue=False)
-    admin_adjust_button.click(admin_adjust,[user_session,admin_target_email,admin_credit_amount,admin_adjust_reason],[admin_adjust_status,admin_wallet_view],queue=False)
-    admin_refresh_button.click(admin_wallet_dashboard,[user_session],[admin_wallet_view],queue=False)
-    admin_lock_button.click(admin_lock,[],[admin_panel,admin_status],queue=False)
-    ad_start.click(begin_ad_preview,[user_session],[ad_session,ad_status,ad_claim,ad_timer],queue=False)
-    ad_timer.tick(ad_preview_tick,[user_session,ad_session],[ad_status,ad_claim,ad_timer],queue=False)
-    ad_claim.click(claim_ad_preview,[user_session,ad_session],[ad_status,ad_wallet_panel,ad_claim,ad_timer,ad_session],queue=False)
-    logout_button.click(do_logout,[],[user_session,login_panel,generator_panel,auth_status,admin_entry,admin_panel]).then(ad_rewards_panel,[user_session],[ad_wallet_panel])
-    signup_link.click(show_signup,[],[login_panel,signup_panel])
-    login_link.click(show_login,[],[login_panel,signup_panel])
-    zerogpu_compatibility_button.click(_zerogpu_startup_compatibility_probe,inputs=[],outputs=[])
-
-if __name__=="__main__":
-    demo.queue(default_concurrency_limit=MAX_ACTIVE,max_size=8).launch(server_name="0.0.0.0",server_port=int(os.getenv("PORT","7860")),show_error=False,theme=gr.themes.Soft(primary_hue="blue",neutral_hue="slate"),css=CSS)
+if __name__ == "__main__":
+    demo.queue(default_concurrency_limit=MAX_ACTIVE, max_size=8).launch(
+        server_name="0.0.0.0", server_port=int(os.getenv("PORT", "7860")),
+        show_error=False, theme=gr.themes.Soft(primary_hue="blue", neutral_hue="slate"), css=CSS)
