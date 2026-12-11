@@ -17,12 +17,51 @@ from app.pipeline import WORK, generate_video
 LIMIT=max(1,int(os.getenv("DAILY_GENERATION_LIMIT","3")))
 MAX_ACTIVE=max(1,int(os.getenv("MAX_CONCURRENT_JOBS","1")))
 RETENTION=max(1,int(os.getenv("OUTPUT_RETENTION_HOURS","24")))
+MAX_EXPECTED_SECONDS=max(60,int(os.getenv("MAX_EXPECTED_RENDER_SECONDS","300")))
 ACTIVE=0
 LOCK=threading.Lock()
 WORK.mkdir(parents=True,exist_ok=True)
 DATA=Path("/data") if Path("/data").exists() and os.access("/data",os.W_OK) else WORK
 DB=Path(os.getenv("QUOTA_DB_PATH",str(DATA/"quota.sqlite3")))
 DB.parent.mkdir(parents=True,exist_ok=True)
+
+
+def active_job_start(job_id, ip):
+    digest=hashlib.sha256(ip.encode()).hexdigest()
+    with closing(sqlite3.connect(DB,timeout=20)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS active_jobs(job_id TEXT PRIMARY KEY,ip_hash TEXT NOT NULL,started_at REAL NOT NULL)")
+        db.execute("INSERT OR REPLACE INTO active_jobs(job_id,ip_hash,started_at) VALUES(?,?,?)",(job_id,digest,time.time()))
+        db.commit()
+
+
+def active_job_end(job_id):
+    with closing(sqlite3.connect(DB,timeout=20)) as db:
+        db.execute("DELETE FROM active_jobs WHERE job_id=?",(job_id,))
+        db.commit()
+
+
+def active_job_counts():
+    with closing(sqlite3.connect(DB,timeout=10)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS active_jobs(job_id TEXT PRIMARY KEY,ip_hash TEXT NOT NULL,started_at REAL NOT NULL)")
+        row=db.execute("SELECT COUNT(*),COUNT(DISTINCT ip_hash) FROM active_jobs").fetchone()
+        return int(row[0]),int(row[1])
+
+
+def format_duration(seconds):
+    seconds=max(0,int(seconds))
+    minutes,secs=divmod(seconds,60)
+    hours,minutes=divmod(minutes,60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
+
+
+def live_readout(started_at, state="Rendering", message=""):
+    elapsed=time.monotonic()-started_at
+    jobs,users=active_job_counts()
+    remaining=MAX_EXPECTED_SECONDS-elapsed
+    if state=="Rendering":
+        estimate=(f"**Max time target:** {format_duration(remaining)} remaining (not a guaranteed deadline)" if remaining>0 else "**Max time target:** target exceeded; rendering continues.")
+        return f"**Elapsed:** {format_duration(elapsed)}  ·  **Active users:** {users}  ·  **Active rendering jobs:** {jobs}/{MAX_ACTIVE}  \n\n{estimate}  \n\n{message}"
+    return f"**{state}**  ·  **Total time:** {format_duration(elapsed)}  ·  **Active users now:** {users}  ·  **Active rendering jobs:** {jobs}/{MAX_ACTIVE}"
 
 def ip_for(request):
     if request and request.headers:
@@ -65,42 +104,74 @@ def cleanup():
 def create_video(story,style,ratio,request:gr.Request):
     global ACTIVE
     story=(story or "").strip()
-    if len(story)<10: yield "Enter at least 10 characters of story text.",None; return
+    if len(story)<10:
+        yield "Enter at least 10 characters of story text.",None,""
+        return
     ip=ip_for(request)
-    try: remaining=reserve(ip)
-    except ValueError as exc: yield "⛔ "+str(exc),None; return
+    try:
+        remaining=reserve(ip)
+    except ValueError as exc:
+        yield "⛔ "+str(exc),None,""
+        return
     with LOCK:
         if ACTIVE>=MAX_ACTIVE:
-            refund(ip); yield "⏳ Free Space is busy. Retry shortly; your quota was not charged.",None; return
+            refund(ip)
+            yield "⏳ Free Space is busy. Retry shortly; your quota was not charged.",None,""
+            return
         ACTIVE+=1
     job=uuid.uuid4().hex
+    started_at=time.monotonic()
     events=queue.Queue()
     result={}
+    active_job_start(job,ip)
+
     def update(**v):
-        events.put("**"+str(v.get("stage","Working"))+"**  "+str(v.get("progress",""))+"%\n\n"+str(v.get("message","Rendering…")))
+        events.put({"stage":str(v.get("stage","Working")),"progress":int(v.get("progress",0) or 0),"message":str(v.get("message","Rendering…"))})
+
     def worker():
         global ACTIVE
         try:
             generate_video(job,story,style,ratio,40,update)
             output=WORK/job/"final.mp4"
-            if not output.is_file(): raise RuntimeError("MP4 output was not created.")
+            if not output.is_file():
+                raise RuntimeError("MP4 output was not created.")
             result["path"]=str(output)
-        except Exception as exc: result["error"]=str(exc)[:400]
+        except Exception as exc:
+            result["error"]=str(exc)[:400]
         finally:
-            with LOCK: ACTIVE=max(0,ACTIVE-1)
-            try: cleanup()
-            except Exception: pass
+            active_job_end(job)
+            with LOCK:
+                ACTIVE=max(0,ACTIVE-1)
+            try:
+                cleanup()
+            except Exception:
+                pass
             events.put(None)
+
     threading.Thread(target=worker,daemon=True).start()
-    yield f"Accepted · {remaining} of {LIMIT} daily videos remaining. Creating 6–8 scenes (~40 seconds)…",None
+    yield f"**Accepted · {remaining} of {LIMIT} daily videos remaining**\n\nCreating 6–8 scenes (~40 seconds)…",None,live_readout(started_at)
+    latest_stage="Starting"
+    latest_progress=0
+    latest_message="Preparing the render…"
     while True:
-        try: item=events.get(timeout=1)
-        except queue.Empty: continue
-        if item is None: break
-        yield item,None
+        try:
+            item=events.get(timeout=1)
+        except queue.Empty:
+            status=f"**{latest_stage} · {latest_progress}%**\n\n{latest_message}\n\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
+            yield status,None,live_readout(started_at,message="Live render status updates every second.")
+            continue
+        if item is None:
+            break
+        latest_stage=item["stage"]
+        latest_progress=item["progress"]
+        latest_message=item["message"]
+        status=f"**{latest_stage} · {latest_progress}%**\n\n{latest_message}\n\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
+        yield status,None,live_readout(started_at,message="Live render status updates every second.")
+
     if result.get("error"):
-        yield "❌ "+result["error"]+"\n\nGemini and FreeModel errors automatically fall back to free animated scene cards.",None
-    else: yield "✅ Your MP4 is ready. Temporary processing files were cleaned.",result["path"]
+        yield "❌ "+result["error"]+"\n\nGemini and FreeModel errors automatically fall back to free animated scene cards.",None,live_readout(started_at,"Failed")
+    else:
+        yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. Temporary processing files were cleaned.",result["path"],live_readout(started_at,"Completed")
 
 CSS="""
 .gradio-container{max-width:1120px!important;background:#080d18!important;color:#f4f7ff!important}
@@ -128,8 +199,9 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
             ratio=gr.Radio(["16:9","9:16"],value="16:9",label="Aspect ratio")
             go=gr.Button("✦ Generate my 40-second video",variant="primary")
             status=gr.Markdown("Ready · Free local fallback available · Daily limit: 3 videos per IP.")
+            live=gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
         with gr.Column(): video=gr.Video(label="Your finished MP4",format="mp4")
-    go.click(create_video,[story,style,ratio],[status,video],concurrency_limit=MAX_ACTIVE)
+    go.click(create_video,[story,style,ratio],[status,video,live],concurrency_limit=MAX_ACTIVE)
     zerogpu_compatibility_button=gr.Button(visible=False)
     zerogpu_compatibility_button.click(_zerogpu_startup_compatibility_probe,inputs=[],outputs=[])
     gr.HTML(HOW)
