@@ -1,34 +1,16 @@
-"""Account credits, referrals and one-free-video-per-day ledger.
-
-Credits are in-app promotional points, not money or a promise of cash redemption.
-"""
-import os
+"""Account credits, referrals and one-free-video-per-day ledger (promotional points only)."""
 import secrets
-import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
+from app.database import connect
 
 SIGNUP_CREDITS = 20
 REFERRAL_CREDITS = 20
 VIDEO_COST = 20
 
 
-def _db_path():
-    configured = os.getenv("AUTH_DB_PATH")
-    if configured:
-        path = Path(configured)
-    else:
-        data = Path("/data")
-        root = data if data.exists() and os.access(data, os.W_OK) else Path(__file__).resolve().parent.parent
-        path = root / "users.sqlite3"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
-
-
 def _connect():
-    db = sqlite3.connect(_db_path(), timeout=20, isolation_level=None)
-    db.execute("PRAGMA busy_timeout=20000")
+    db = connect(timeout=20, isolation_level=None)
     db.execute("PRAGMA foreign_keys=ON")
     db.executescript("""
     CREATE TABLE IF NOT EXISTS wallets (
@@ -65,7 +47,7 @@ def ensure_wallet(email):
     with closing(_connect()) as db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM wallets WHERE email=?", (email,)).fetchone():
-            db.execute("INSERT INTO wallets(email,balance,referral_code) VALUES(?,0,?)", (email, _new_code(db)))
+            db.execute("INSERT OR IGNORE INTO wallets(email,balance,referral_code) VALUES(?,0,?)", (email, _new_code(db)))
         db.commit()
 
 
@@ -79,8 +61,7 @@ def register_new_user(email, referral_code=""):
             db.commit()
             return
         own_code = _new_code(db)
-        db.execute("INSERT INTO wallets(email,balance,referral_code) VALUES(?,?,?)",
-                   (email, SIGNUP_CREDITS, own_code))
+        db.execute("INSERT INTO wallets(email,balance,referral_code) VALUES(?,?,?)", (email, SIGNUP_CREDITS, own_code))
         db.execute("INSERT INTO credit_ledger(id,email,amount,reason) VALUES(?,?,?,?)",
                    (secrets.token_hex(16), email, SIGNUP_CREDITS, "signup_bonus"))
         referrer = db.execute("SELECT email FROM wallets WHERE referral_code=?", (code,)).fetchone() if code else None
@@ -94,13 +75,12 @@ def register_new_user(email, referral_code=""):
 
 
 def reserve_video(email, job_id):
-    """Consume today's free slot, then 20 credits for every additional video."""
     email = (email or "").strip().lower()
     day = datetime.now(timezone.utc).date().isoformat()
     with closing(_connect()) as db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM wallets WHERE email=?", (email,)).fetchone():
-            db.execute("INSERT INTO wallets(email,balance,referral_code) VALUES(?,0,?)", (email, _new_code(db)))
+            db.execute("INSERT OR IGNORE INTO wallets(email,balance,referral_code) VALUES(?,0,?)", (email, _new_code(db)))
         used_free = db.execute("SELECT 1 FROM daily_free_videos WHERE email=? AND day=?", (email, day)).fetchone()
         if not used_free:
             db.execute("INSERT INTO daily_free_videos(email,day,job_id) VALUES(?,?,?)", (email, day, job_id))
@@ -111,8 +91,7 @@ def reserve_video(email, job_id):
             db.rollback()
             raise ValueError("Aaj ka free video use ho gaya. Extra video ke liye 20 credits chahiye.")
         db.execute("UPDATE wallets SET balance=balance-? WHERE email=?", (VIDEO_COST, email))
-        db.execute("INSERT INTO credit_ledger(id,email,amount,reason) VALUES(?,?,?,?)",
-                   (job_id, email, -VIDEO_COST, "video_generation"))
+        db.execute("INSERT INTO credit_ledger(id,email,amount,reason) VALUES(?,?,?,?)", (job_id, email, -VIDEO_COST, "video_generation"))
         db.commit()
         return "credits", VIDEO_COST
 
