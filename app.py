@@ -469,12 +469,14 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
         with gr.Column(visible=False) as account_panel:
             with gr.Row(elem_id="user-dashboard-header"):
                 with gr.Column(scale=8, elem_id="user-dashboard-title"):
-                    gr.Markdown("## USER DASHBOARD")
-                    account_label = gr.Markdown()
+                    gr.Markdown("## PRINCE")
                 with gr.Column(scale=0, min_width=58):
                     with gr.Accordion("⋮", open=False, elem_id="user-menu"):
+                        account_label = gr.Markdown()
                         gr.Markdown("### Account & referrals")
                         wallet_info = gr.Markdown("Your personal demo-credit balance will appear here.", elem_id="credit-wallet")
+                        with gr.Accordion("Partner & rewards", open=False):
+                            ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None), elem_id="ad-rewards-panel")
                         gr.Markdown("---")
                         logout_button = gr.Button("Logout", variant="secondary")
             with gr.Column(visible=False) as admin_entry:
@@ -511,10 +513,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 admin_milestone_status = gr.Markdown()
                 admin_refresh_button = gr.Button("Refresh admin dashboard")
                 admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
-            ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None), elem_id="ad-rewards-panel")
-
     with gr.Column(visible=False, elem_id="video-workspace") as workspace_panel:
-        gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
         with gr.Row():
             with gr.Column():
                 story = gr.Textbox(label="Your story or prompt", lines=9, max_length=12000,
@@ -526,11 +525,6 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
             with gr.Column():
                 video = gr.Video(label="Your finished MP4", format="mp4", elem_id="output-video")
-        gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BELOW GENERATOR</div>")
-        gr.HTML(HOW)
-        gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BEFORE FAQ</div>")
-        with gr.Accordion("Examples · FAQ · Privacy · Terms", open=False):
-            gr.HTML(LEGAL)
     gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div class='contact-row'><span>Mobile: <a href='tel:7842374273'>7842374273</a></span><span>Instagram: <a href='https://www.instagram.com/princeurfsmart/' target='_blank' rel='noopener noreferrer'>@princeurfsmart</a></span></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
     zerogpu_compatibility_button = gr.Button(visible=False)
 
