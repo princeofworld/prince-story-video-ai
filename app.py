@@ -109,7 +109,7 @@ LEGAL="""
 <h3>Terms of Use</h3><p>Submit only content you have permission to use. Do not submit unlawful, infringing, abusive or privacy-invasive material. Outputs may be imperfect; review before sharing. Availability and third-party quotas are not guaranteed. The service may limit requests to protect capacity.</p>
 <div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div><footer>PRINCE STORY VIDEO AI · WEB ONLY · NO MOBILE APP OR APK</footer>
 """
-with gr.Blocks(title="Prince Story Video AI",theme=gr.themes.Soft(primary_hue="blue",neutral_hue="slate"),css=CSS) as demo:
+with gr.Blocks(title="Prince Story Video AI") as demo:
     gr.HTML("<div id='hero'><div>PRINCE · STORY STUDIO</div><h1>Turn words into moving stories.</h1><p>Create a narrated, subtitled ~40-second video from your story.</p></div>")
     gr.HTML("<div class='adslot'>ADVERTISEMENT · WEB AD SLOT</div>")
     with gr.Row():
@@ -125,4 +125,4 @@ with gr.Blocks(title="Prince Story Video AI",theme=gr.themes.Soft(primary_hue="b
     with gr.Accordion("Examples · FAQ · Privacy · Terms",open=False): gr.HTML(LEGAL)
 
 if __name__=="__main__":
-    demo.queue(default_concurrency_limit=MAX_ACTIVE,max_size=8).launch(server_name="0.0.0.0",server_port=int(os.getenv("PORT","7860")),show_error=False)
+    demo.queue(default_concurrency_limit=MAX_ACTIVE,max_size=8).launch(server_name="0.0.0.0",server_port=int(os.getenv("PORT","7860")),show_error=False,theme=gr.themes.Soft(primary_hue="blue",neutral_hue="slate"),css=CSS)
