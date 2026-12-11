@@ -19,7 +19,12 @@ from app.ad_rewards import (
     start_preview, preview_seconds_left, claim_completed_preview, reward_summary,
     PREVIEW_SECONDS, WITHDRAWAL_MILESTONE_COINS, reward_history,
 )
-from app.admin_wallet import overview as admin_wallet_overview, adjust_credits as admin_adjust_credits
+from app.admin_wallet import (
+    overview as admin_wallet_overview, adjust_credits as admin_adjust_credits,
+    log_ad_revenue as admin_log_ad_revenue,
+    set_reinvestment_policy as admin_set_reinvestment_policy,
+    review_milestone as admin_review_milestone, milestone_status,
+)
 
 ADMIN_SESSIONS = set()
 ADMIN_SESSIONS_LOCK = threading.Lock()
@@ -253,24 +258,23 @@ def ad_rewards_panel(email):
         return "<div class='reward-card'><b>Login to view your personal Ad Rewards history.</b></div>"
     coins = reward_summary(email)
     progress = min(100, int(coins * 100 / WITHDRAWAL_MILESTONE_COINS))
-    milestone = ("Milestone counter reached · eligibility still pending provider verification and compliance."
-                 if coins >= WITHDRAWAL_MILESTONE_COINS else
-                 "In progress · the ₹200 counter is not a cash balance or withdrawal approval.")
+    milestone = milestone_status(email)
     history = reward_history(email)
     rows = "".join(
         "<tr><td>" + html.escape(str(row[2])) + "</td><td>" +
         html.escape(str(row[1]).replace("_", " ").title()) + "</td><td>+" +
         html.escape(str(row[0])) + "</td></tr>" for row in history
-    ) or "<tr><td colspan='3'>No completed demo previews yet.</td></tr>"
+    ) or "<tr><td colspan='3'>No completed ad-preview records yet.</td></tr>"
     return (
         "<div class='reward-card'>"
         f"<div class='reward-top'><span>Personal demo ad-reward coins</span><strong>{coins}</strong></div>"
         f"<div class='reward-track'><div class='reward-fill' style='width:{progress}%'></div></div>"
         f"<p><b>{coins} / {WITHDRAWAL_MILESTONE_COINS} demo coins</b> toward the ₹200 milestone ({progress}% progress).</p>"
-        f"<p class='reward-note'>{html.escape(milestone)} Demo coins are not rupees and have no cash value. No withdrawal or UPI payout is available.</p>"
+        f"<p class='reward-note'><b>Milestone status:</b> {html.escape(milestone)}. Demo coins are not rupees and have no cash value.</p>"
         "<h4>Completed ad-preview history</h4><div style='overflow-x:auto'><table style='width:100%;text-align:left'><thead><tr><th>Date (UTC)</th><th>Event</th><th>Coins</th></tr></thead><tbody>"
         + rows + "</tbody></table></div>"
-        "<p class='reward-note'>These are completed demo previews, not verified third-party ad impressions. No live ad network is connected.</p></div>"
+        "<p class='reward-note'>No daily cap is imposed on the preview button in this UI. These are demo previews, not verified third-party ad impressions. No real-money or UPI payout is enabled.</p>"
+        "<p class='reward-note'><b>Community reward plan:</b> early users are prioritized during the launch phase. Once traffic grows, the proposed plan is to reserve 50% of reported ad revenue for platform scaling. This is a future operating policy, not a cash promise or current payout program.</p></div>"
     )
 
 def begin_ad_preview(auth_token, request: gr.Request):
@@ -324,21 +328,61 @@ def admin_unlock(passkey, auth_token, request: gr.Request):
         ADMIN_SESSIONS.add(auth_token)
     return "Admin access verified for this session.", gr.update(visible=True), admin_wallet_dashboard(auth_token, request)
 
+def _inr(paise):
+    return f"₹{int(paise or 0)/100:,.2f}"
+
 def admin_wallet_dashboard(auth_token, request: gr.Request):
     if not _admin_session_ok(auth_token, request):
         raise gr.Error("Admin permission required.")
     data = admin_wallet_overview()
     lines = [
-        "### Prince · Admin Wallet",
-        f"**Accounts:** {data['users']} · **Total promotional credits:** {data['credits']} · **Demo ad coins:** {data['ad_coins']}",
-        "", "**Recent account wallets**", "| Account | Credits | Created |", "|---|---:|---|",
+        "### Prince · Admin Wallet & Ad Revenue",
+        f"**Accounts:** {data['users']} · **Promotional credits:** {data['credits']} · **Demo ad coins:** {data['ad_coins']}",
+        f"**Reported gross ad-network revenue:** {_inr(data['gross_revenue_paise'])}",
+        f"**50% scaling reserve:** {_inr(data['reinvestment_reserve_paise'])} · Policy {'ON' if data['reinvestment_enabled'] else 'OFF'}",
+        "",
+        "*Revenue figures are manually entered from the external ad-network dashboard; this is a review ledger, not an ad-network connection. Figures are gross and may exclude network deductions, taxes or fees. No 100% net-profit guarantee is implied.*",
+        "", "**User accounts & ₹200 demo milestone status**", "| Account | Credits | Demo coins | Milestone | Review | Created |", "|---|---:|---:|---|---|---|",
     ]
-    lines.extend(f"| {row[0]} | {row[1]} | {row[2]} |" for row in data["wallets"])
-    lines += ["", "**Recent admin adjustments**", "| Admin | Account | Change | Reason | Date |", "|---|---|---:|---|---|"]
+    for row in data["wallets"]:
+        status = "Reached" if int(row[2]) >= WITHDRAWAL_MILESTONE_COINS else "In progress"
+        review = "Reviewed (demo)" if row[4] == "reviewed_demo" else ("Pending review" if status == "Reached" else "—")
+        lines.append(f"| {row[0]} | {row[1]} | {row[2]} | {status} | {review} | {row[3]} |")
+    lines += ["", "**Recent display-ad revenue entries**", "| Source | Period | Gross amount | Note | Logged |", "|---|---|---:|---|---|"]
+    lines.extend(f"| {r[1]} | {r[2]} | {_inr(r[3])} | {r[4]} | {r[5]} |" for r in data["revenue"])
+    lines += ["", "**Recent promotional credit adjustments**", "| Admin | Account | Change | Reason | Date |", "|---|---|---:|---|---|"]
     lines.extend(f"| {r[0]} | {r[1]} | {r[2]:+d} | {r[3]} | {r[4]} |" for r in data["audit"])
-    lines += ["", "*Promotional credits only. No cash, UPI or withdrawal operation exists.*",
-              "*Display-ad controls remain disabled until a real approved ad provider is integrated.*"]
+    lines += ["", "*Milestone review is demo-only. It does not authorize, record or make a payment. No UPI/bank details are collected.*",
+              "*Ad-network earnings originate in the ad network account. This panel only logs amounts Prince enters from that dashboard.*"]
     return "\n".join(lines)
+
+def admin_log_revenue(amount, source, period, note, auth_token, request: gr.Request):
+    if not _admin_session_ok(auth_token, request):
+        raise gr.Error("Admin permission required.")
+    email = session_email(auth_token, request)
+    try:
+        paise = admin_log_ad_revenue(email, source, period, amount, note)
+        return f"Logged {_inr(paise)} as reported gross ad-network revenue.", admin_wallet_dashboard(auth_token, request)
+    except ValueError as exc:
+        return str(exc), admin_wallet_dashboard(auth_token, request)
+
+def admin_toggle_reinvestment(enabled, auth_token, request: gr.Request):
+    if not _admin_session_ok(auth_token, request):
+        raise gr.Error("Admin permission required.")
+    email = session_email(auth_token, request)
+    admin_set_reinvestment_policy(email, bool(enabled))
+    return ("50% scaling reserve enabled." if enabled else "50% scaling reserve disabled; future policy only.",
+            admin_wallet_dashboard(auth_token, request))
+
+def admin_review_user_milestone(target_email, auth_token, request: gr.Request):
+    if not _admin_session_ok(auth_token, request):
+        raise gr.Error("Admin permission required.")
+    email = session_email(auth_token, request)
+    try:
+        message = admin_review_milestone(email, target_email)
+        return message, admin_wallet_dashboard(auth_token, request)
+    except ValueError as exc:
+        return str(exc), admin_wallet_dashboard(auth_token, request)
 
 def admin_adjust(target_email, amount, reason, auth_token, request: gr.Request):
     if not _admin_session_ok(auth_token, request):
@@ -452,11 +496,27 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 admin_adjust_reason = gr.Textbox(label="Audit reason", max_lines=2)
                 admin_adjust_button = gr.Button("Apply promotional credit adjustment", variant="primary")
                 admin_adjust_status = gr.Markdown()
-                admin_refresh_button = gr.Button("Refresh admin wallet")
+                gr.Markdown("### Display-ad revenue ledger")
+                gr.Markdown("Enter gross figures from the external ad-network dashboard. This panel does not connect to the network or control its revenue share.")
+                with gr.Row():
+                    admin_revenue_amount = gr.Number(label="Reported gross revenue (₹)", precision=2)
+                    admin_revenue_source = gr.Textbox(label="Ad network / source", placeholder="Approved ad network")
+                    admin_revenue_period = gr.Textbox(label="Reporting period", placeholder="2026-12")
+                admin_revenue_note = gr.Textbox(label="Revenue note (optional)", max_lines=2)
+                admin_revenue_button = gr.Button("Log ad-network revenue", variant="primary")
+                admin_revenue_status = gr.Markdown()
+                admin_reinvest_toggle = gr.Checkbox(label="Enable proposed 50% scaling reserve (tracking only)", value=False)
+                admin_reinvest_button = gr.Button("Save reinvestment policy")
+                admin_reinvest_status = gr.Markdown()
+                gr.Markdown("### ₹200 demo milestone review (no payouts)")
+                admin_milestone_email = gr.Textbox(label="User account email for review")
+                admin_milestone_review_button = gr.Button("Mark milestone reviewed (demo only)")
+                admin_milestone_status = gr.Markdown()
+                admin_refresh_button = gr.Button("Refresh admin dashboard")
                 admin_lock_button = gr.Button("Lock admin panel", variant="secondary")
             with gr.Accordion("Personal Ad Rewards & Wallet", open=False):
                 ad_wallet_panel = gr.HTML(value=ad_rewards_panel(None))
-                gr.Markdown("**Demo-only:** complete a 15-second preview to record one demo coin. No live ad network or cash/UPI payout is connected.")
+                gr.Markdown("**Demo-only:** complete a 15-second preview to record one demo coin. No daily preview cap is shown in this UI. These are not verified ad impressions or cash. Early users are prioritized in the launch plan; after traffic grows, the proposed plan reserves 50% of reported ad revenue for platform scaling. No UPI details or real payouts are collected.")
                 ad_session = gr.State(value=None)
                 ad_status = gr.Markdown("No preview started.")
                 ad_start = gr.Button("▶ Start demo ad preview", variant="secondary")
@@ -478,6 +538,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
             video = gr.Video(label="Your finished MP4", format="mp4")
     gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BELOW GENERATOR</div>")
     gr.HTML(HOW)
+    gr.HTML("<div class='adslot' aria-label='Website display advertisement'>ADVERTISEMENT · DISPLAY SLOT · BEFORE FAQ</div>")
     with gr.Accordion("Examples · FAQ · Privacy · Terms", open=False):
         gr.HTML(LEGAL)
     gr.HTML("""<footer id='developer-footer'><div class='footer-brand'>PRINCE STORY VIDEO AI</div><div>Developed by <strong>Prince</strong></div><div class='contact-row'><span>Mobile: <a href='tel:7842374273'>7842374273</a></span><span>Instagram: <a href='https://www.instagram.com/princeurfsmart/' target='_blank' rel='noopener noreferrer'>@princeurfsmart</a></span></div><div style='font-size:12px;margin-top:12px;color:#71839e'>WEB ONLY · NO MOBILE APP OR APK</div></footer>""")
@@ -497,6 +558,13 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                               [admin_status, admin_panel, admin_wallet_view], queue=False)
     admin_adjust_button.click(admin_adjust, [admin_target_email, admin_credit_amount, admin_adjust_reason, auth_token],
                               [admin_adjust_status, admin_wallet_view], queue=False)
+    admin_revenue_button.click(admin_log_revenue,
+        [admin_revenue_amount, admin_revenue_source, admin_revenue_period, admin_revenue_note, auth_token],
+        [admin_revenue_status, admin_wallet_view], queue=False)
+    admin_reinvest_button.click(admin_toggle_reinvestment, [admin_reinvest_toggle, auth_token],
+        [admin_reinvest_status, admin_wallet_view], queue=False)
+    admin_milestone_review_button.click(admin_review_user_milestone, [admin_milestone_email, auth_token],
+        [admin_milestone_status, admin_wallet_view], queue=False)
     admin_refresh_button.click(admin_wallet_dashboard, [auth_token], [admin_wallet_view], queue=False)
     admin_lock_button.click(admin_lock, [auth_token], [admin_panel, admin_status], queue=False)
     ad_start.click(begin_ad_preview, [auth_token], [ad_session, ad_status, ad_claim, ad_timer], queue=False)
