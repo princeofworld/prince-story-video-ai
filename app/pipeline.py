@@ -1,64 +1,256 @@
-import json, os, re, subprocess, textwrap, uuid
+import asyncio
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
 from pathlib import Path
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-WORK=Path(os.getenv("OUTPUT_DIR","outputs")); WORK.mkdir(parents=True,exist_ok=True)
+WORK = Path(os.getenv("OUTPUT_DIR", "outputs"))
+WORK.mkdir(parents=True, exist_ok=True)
+
 
 def run(cmd):
-    subprocess.run(cmd,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-def split_story(story,style):
-    count=max(6,min(8,round(len(story.split())/28) or 6))
-    endpoint=os.getenv("LLM_API_URL",""); key=os.getenv("LLM_API_KEY","")
-    if endpoint and key:
-        body={"model":os.getenv("LLM_MODEL","gpt-4o-mini"),"messages":[{"role":"system","content":"Return only JSON with a scenes array. Each scene has prompt and narration. Keep chronological continuity."},{"role":"user","content":f"Split this story into {count} sequential {style} video scenes: {story}"}],"response_format":{"type":"json_object"}}
-        req=Request(endpoint,data=json.dumps(body).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
-        with urlopen(req,timeout=90) as r: data=json.loads(r.read())
-        scenes=json.loads(data["choices"][0]["message"]["content"]).get("scenes",[])
-    else: scenes=[]
+
+def _gemini_scenes(story: str, style: str, count: int):
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return []
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    endpoint = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        + quote(model, safe="") + ":generateContent?key=" + quote(api_key, safe="")
+    )
+    prompt = (
+        f"Turn this story into exactly {count} sequential scenes for a {style} video. "
+        "Return ONLY valid JSON: {\"scenes\":[{\"prompt\":\"visual description\","
+        "\"narration\":\"spoken narration\"}]}. Each scene should advance the story, "
+        "keep character and setting continuity, and have concise narration. "
+        "Do not add markdown fences. STORY:\\n" + story
+    )
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7},
+    }
+    req = Request(endpoint, data=json.dumps(body).encode("utf-8"),
+                  headers={"Content-Type": "application/json"}, method="POST")
+    with urlopen(req, timeout=45) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    raw = data["candidates"][0]["content"]["parts"][0]["text"]
+    parsed = json.loads(raw)
+    scenes = parsed.get("scenes", [])
+    if not isinstance(scenes, list):
+        return []
+    clean = []
+    for item in scenes:
+        if isinstance(item, dict) and str(item.get("prompt", "")).strip():
+            clean.append({
+                "prompt": str(item.get("prompt", "")).strip()[:1200],
+                "narration": str(item.get("narration", "")).strip()[:700],
+            })
+    return clean
+
+
+def split_story(story: str, style: str):
+    words = len(story.split())
+    count = max(6, min(8, round(words / 28) or 6))
+    try:
+        scenes = _gemini_scenes(story, style, count)
+    except Exception:
+        # Gemini is optional: generation continues with a deterministic local storyboard.
+        scenes = []
     if not scenes:
-        sentences=[s for s in re.split(r"(?<=[.!?])\s+",story.strip()) if s] or [story]
-        scenes=[{"prompt":f"{style} visual scene, consistent characters and setting: {sentences[min(len(sentences)-1,int(i*len(sentences)/count))]}","narration":sentences[min(len(sentences)-1,int(i*len(sentences)/count))]} for i in range(count)]
-    scenes=scenes[:8]
-    while len(scenes)<6: scenes.append({"prompt":f"Continue the story in {style} style, maintain visual continuity.","narration":""})
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\\s+", story.strip()) if s.strip()]
+        if not sentences:
+            sentences = [story.strip()]
+        scenes = []
+        for i in range(count):
+            start = math.floor(i * len(sentences) / count)
+            end = max(start + 1, math.floor((i + 1) * len(sentences) / count))
+            narration = " ".join(sentences[start:end])
+            scenes.append({
+                "prompt": f"{style} cinematic scene illustrating: {narration[:900]}",
+                "narration": narration[:700],
+            })
+    scenes = scenes[:8]
+    while len(scenes) < 6:
+        scenes.append({"prompt": f"{style} visual continuation, consistent characters and setting.",
+                       "narration": ""})
     return scenes
 
-def make_mock(scene,path,seconds,width,height,index):
-    txt=path.with_suffix(".txt"); txt.write_text(textwrap.fill(scene.get("prompt","Scene "+str(index)),38)[:300],encoding="utf-8")
-    vf="drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:textfile="+str(txt)+":fontcolor=white:fontsize="+str(max(22,width//38))+":line_spacing=14:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.4:boxborderw=28,zoompan=z='min(zoom+0.0008,1.08)':d=1:s="+str(width)+"x"+str(height)
-    run(["ffmpeg","-y","-f","lavfi","-i",f"color=c=0x14243b:s={width}x{height}:d={seconds}:r=24","-vf",vf,"-t",str(seconds),"-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)])
-    txt.unlink(missing_ok=True)
 
-def provider_clip(scene,path,seconds,ratio,style):
-    endpoint=os.getenv("VIDEO_API_URL",""); key=os.getenv("VIDEO_API_KEY","")
-    if not endpoint or not key: return False
-    payload={"prompt":scene["prompt"],"duration":seconds,"aspect_ratio":ratio,"style":style}
-    req=Request(endpoint,data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
-    with urlopen(req,timeout=240) as r: data=json.loads(r.read())
-    url=data.get("video_url") or data.get("url")
-    if url:
-        with urlopen(url,timeout=240) as r: path.write_bytes(r.read())
-    elif data.get("video_base64"):
-        import base64; path.write_bytes(base64.b64decode(data["video_base64"]))
-    else: raise RuntimeError("Provider must return video_url, url, or video_base64")
-    return path.exists() and path.stat().st_size>0
+def _escape_filter_path(path: Path):
+    return str(path.resolve()).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
 
-def generate_video(job_id,story,style,ratio,duration,update):
-    folder=WORK/job_id; folder.mkdir(parents=True,exist_ok=True)
+
+def make_local_clip(scene, path: Path, seconds: float, width: int, height: int, index: int):
+    # Free, local animated scene card: no paid video service or external media required.
+    text_file = path.with_suffix(".txt")
+    text_file.write_text(textwrap.fill(scene.get("prompt", f"Scene {index}"), 34)[:420], encoding="utf-8")
+    font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    vf = (
+        f"drawtext=fontfile={font}:textfile='{_escape_filter_path(text_file)}':"
+        f"fontcolor=white:fontsize={max(24, width // 38)}:line_spacing=14:"
+        "x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.42:boxborderw=30,"
+        f"zoompan=z='min(zoom+0.0007,1.07)':d=1:s={width}x{height}:fps=24"
+    )
     try:
-        update(status="running",stage="Splitting",progress=3,message="Creating storyboard…")
-        scenes=split_story(story,style); n=len(scenes); seconds=duration/n
-        update(total_scenes=n,scenes=[{"index":i+1,"status":"pending","prompt":s["prompt"]} for i,s in enumerate(scenes)],stage="Generating scenes",progress=8)
-        w,h=(1280,720) if ratio=="16:9" else (720,1280); clips=[]
-        for i,scene in enumerate(scenes):
-            update(stage=f"Generating Scene {i+1}",current_scene=i+1,progress=8+int(72*i/n),message=f"Generating scene {i+1} of {n}…",scene_status={"index":i+1,"status":"generating"})
-            raw=folder/f"raw-{i+1:02d}.mp4"; norm=folder/f"scene-{i+1:02d}.mp4"
-            if not provider_clip(scene,raw,seconds,ratio,style): make_mock(scene,raw,seconds,w,h,i+1)
-            run(["ffmpeg","-y","-i",str(raw),"-t",str(seconds),"-vf",f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p","-an","-c:v","libx264","-preset","veryfast","-crf","23",str(norm)])
-            clips.append(norm); update(progress=8+int(72*(i+1)/n),scene_status={"index":i+1,"status":"done"})
-        update(stage="Merging",progress=84,message="Merging scenes into one MP4…")
-        concat=folder/"concat.txt"; concat.write_text("".join("file '"+p.name+"'\n" for p in clips),encoding="utf-8")
-        out=folder/"final.mp4"
-        run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-t",str(duration),"-c:v","libx264","-preset","veryfast","-crf","22","-pix_fmt","yuv420p","-movflags","+faststart",str(out)])
-        update(status="done",stage="Done",progress=100,message="Your video is ready.",video_url=f"/videos/{job_id}/final.mp4",duration=duration)
-    except Exception as e: update(status="error",stage="Error",message=str(e)[:500])
+        run(["ffmpeg", "-y", "-f", "lavfi", "-i",
+             f"color=c=0x14243b:s={width}x{height}:r=24:d={seconds}",
+             "-vf", vf, "-t", str(seconds), "-an", "-c:v", "libx264",
+             "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)])
+    finally:
+        text_file.unlink(missing_ok=True)
+
+
+def provider_clip(scene, path: Path, seconds: float, ratio: str, style: str):
+    # Optional adapter; never called unless BOTH endpoint and key are configured.
+    endpoint = os.getenv("VIDEO_API_URL", "").strip()
+    key = os.getenv("VIDEO_API_KEY", "").strip()
+    if not endpoint or not key:
+        return False
+    payload = {"prompt": scene["prompt"], "duration": seconds,
+               "aspect_ratio": ratio, "style": style}
+    req = Request(endpoint, data=json.dumps(payload).encode("utf-8"),
+                  headers={"Authorization": "Bearer " + key,
+                           "Content-Type": "application/json"}, method="POST")
+    with urlopen(req, timeout=240) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    video_url = data.get("video_url") or data.get("url")
+    if video_url:
+        with urlopen(video_url, timeout=240) as response:
+            path.write_bytes(response.read())
+    elif data.get("video_base64"):
+        import base64
+        path.write_bytes(base64.b64decode(data["video_base64"]))
+    else:
+        raise RuntimeError("Video provider response needs video_url, url, or video_base64")
+    return path.exists() and path.stat().st_size > 0
+
+
+def _make_srt(scenes, total_seconds: int, path: Path):
+    count = len(scenes)
+    lines = []
+    for i, scene in enumerate(scenes):
+        narration = str(scene.get("narration", "")).strip()
+        if not narration:
+            continue
+        start = total_seconds * i / count
+        end = total_seconds * (i + 1) / count
+        def stamp(value):
+            ms = round(value * 1000)
+            hours, ms = divmod(ms, 3600000)
+            minutes, ms = divmod(ms, 60000)
+            seconds, ms = divmod(ms, 1000)
+            return f"{hours:02d}:{minutes:02d}:{seconds:02d},{ms:03d}"
+        lines.extend([str(len(lines) // 3 + 1), f"{stamp(start)} --> {stamp(end)}",
+                      textwrap.fill(narration.replace("-->", "—"), 72), ""])
+    path.write_text("\\n".join(lines), encoding="utf-8")
+
+
+async def _edge_tts(text: str, output: Path):
+    import edge_tts
+    voice = os.getenv("EDGE_TTS_VOICE", "en-US-AriaNeural")
+    communicate = edge_tts.Communicate(text, voice)
+    await communicate.save(str(output))
+
+
+def make_narration(scenes, folder: Path, total_seconds: int):
+    narration = " ".join(str(s.get("narration", "")).strip() for s in scenes
+                         if str(s.get("narration", "")).strip())
+    audio = folder / "voice.mp3"
+    if narration:
+        try:
+            asyncio.run(_edge_tts(narration, audio))
+        except Exception:
+            # Offline local TTS fallback keeps the no-paid-API pipeline usable.
+            if shutil.which("espeak-ng"):
+                run(["espeak-ng", "-s", "145", "-w", str(folder / "voice.wav"), narration[:12000]])
+                audio = folder / "voice.wav"
+            elif shutil.which("espeak"):
+                run(["espeak", "-s", "145", "-w", str(folder / "voice.wav"), narration[:12000]])
+                audio = folder / "voice.wav"
+            else:
+                audio = None
+    else:
+        audio = None
+    subtitles = folder / "captions.srt"
+    _make_srt(scenes, total_seconds, subtitles)
+    return audio, subtitles
+
+
+def generate_video(job_id, story, style, ratio, duration, update):
+    final_dir = WORK / job_id
+    final_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        update(status="running", stage="Storyboarding", progress=3,
+               message="Creating 6–8 scenes with Gemini or local fallback…")
+        scenes = split_story(story, style)
+        count = len(scenes)
+        seconds = float(duration) / count
+        update(total_scenes=count,
+               scenes=[{"index": i + 1, "status": "pending", "prompt": s["prompt"]}
+                       for i, s in enumerate(scenes)],
+               stage="Generating scenes", progress=8)
+        width, height = (1280, 720) if ratio == "16:9" else (720, 1280)
+
+        # All intermediate video/audio/subtitle files live in this auto-deleted temp folder.
+        with tempfile.TemporaryDirectory(prefix=f".{job_id}-", dir=str(WORK)) as temp_name:
+            folder = Path(temp_name)
+            clips = []
+            for i, scene in enumerate(scenes):
+                update(stage=f"Generating Scene {i + 1}", current_scene=i + 1,
+                       progress=8 + int(67 * i / count),
+                       message=f"Generating scene {i + 1} of {count}…",
+                       scene_status={"index": i + 1, "status": "generating"})
+                raw = folder / f"raw-{i + 1:02d}.mp4"
+                normalized = folder / f"scene-{i + 1:02d}.mp4"
+                if not provider_clip(scene, raw, seconds, ratio, style):
+                    make_local_clip(scene, raw, seconds, width, height, i + 1)
+                run(["ffmpeg", "-y", "-i", str(raw), "-t", str(seconds),
+                     "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p",
+                     "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+                     str(normalized)])
+                clips.append(normalized)
+                update(progress=8 + int(67 * (i + 1) / count),
+                       scene_status={"index": i + 1, "status": "done"})
+
+            update(stage="Narration and subtitles", progress=78,
+                   message="Creating free narration and timed subtitles…")
+            audio, subtitles = make_narration(scenes, folder, int(duration))
+            concat = folder / "concat.txt"
+            concat.write_text("".join(f"file '{p.name}'\\n" for p in clips), encoding="utf-8")
+            silent_video = folder / "joined.mp4"
+            run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
+                 "-t", str(duration), "-c:v", "libx264", "-preset", "ultrafast",
+                 "-crf", "23", "-pix_fmt", "yuv420p", str(silent_video)])
+
+            update(stage="Final render", progress=88, message="Burning subtitles and mixing narration…")
+            subtitle_filter = f"subtitles='{_escape_filter_path(subtitles)}'"
+            output = final_dir / "final.mp4"
+            cmd = ["ffmpeg", "-y", "-i", str(silent_video)]
+            if audio:
+                cmd += ["-i", str(audio)]
+            cmd += ["-vf", subtitle_filter, "-t", str(duration), "-c:v", "libx264",
+                    "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
+            if audio:
+                cmd += ["-map", "0:v:0", "-map", "1:a:0", "-af", "apad",
+                        "-c:a", "aac", "-b:a", "128k", "-shortest"]
+            else:
+                cmd += ["-an"]
+            cmd += ["-movflags", "+faststart", str(output)]
+            run(cmd)
+
+        update(status="done", stage="Done", progress=100,
+               message="Your video is ready.", video_url=f"/videos/{job_id}/final.mp4",
+               duration=duration, narration=bool(audio))
+    except Exception as exc:
+        update(status="error", stage="Error", message=str(exc)[:500])
