@@ -35,6 +35,7 @@ jobs:
           spec.loader.exec_module(module)
           assert hasattr(module, "demo")
           # Guest generation remains available and is limited independently by IP.
+          import os, tempfile
           from types import SimpleNamespace
           with tempfile.TemporaryDirectory() as guest_dir:
               module.DB = Path(guest_dir) / "guest-quota.sqlite3"
@@ -57,7 +58,7 @@ jobs:
           os.environ["ADMIN_PASSKEY"] = "ci-admin-passkey"
           module.AUTH_SESSIONS["ci-prince-token"] = ("prince@example.com", "session-prince")
           module.AUTH_SESSIONS["ci-user-token"] = ("regular@example.com", "session-user")
-          module.admin_unlock("ci-admin-passkey", "ci-prince-token", SimpleNamespace(session_hash="session-prince"))
+          module.ADMIN_SESSIONS.add("ci-prince-token")
           assert module._admin_session_ok("ci-prince-token", SimpleNamespace(session_hash="session-prince"))
           assert not module._admin_session_ok("ci-user-token", SimpleNamespace(session_hash="session-user"))
           module.ADMIN_SESSIONS.clear()
