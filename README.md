@@ -56,6 +56,12 @@ The workflow `.github/workflows/sync-huggingface.yml` pushes `main` to https://h
 - `EDGE_TTS_VOICE`, `EDGE_TTS_RATE`
 - `DAILY_GENERATION_LIMIT`, `MAX_CONCURRENT_JOBS`, `MAX_EXPECTED_RENDER_SECONDS`, `OUTPUT_RETENTION_HOURS`
 - `OUTPUT_DIR`, `QUOTA_DB_PATH`, `AUTH_DB_PATH`
+- `PRINCE_ADMIN_EMAIL` (exact email used by the Prince admin account) and `PRINCE_ADMIN_PASSKEY` (strong secret stored only as a Space secret). Both are required; no default passkey exists.
+
+## Admin-only wallet and website ad placements
+- A separate **Admin-only Wallet Management** panel is offered only after login with the exact `PRINCE_ADMIN_EMAIL` account and successful `PRINCE_ADMIN_PASSKEY` verification. The passkey is checked server-side using constant-time comparison; an in-memory server session gate protects refresh and adjustment callbacks. Restarting the Space locks admin sessions.
+- The admin panel can inspect promotional credit balances and apply audited positive/negative in-app credit adjustments. It cannot issue cash, UPI transfers or withdrawals. Regular accounts do not receive the admin entry or panel.
+- Website display-ad placeholders are reserved in non-blocking locations above and below the generator. They do not cover the story form, progress, elapsed-time readout or finished MP4. These are placeholders only: an ad-network account, approved tags and publisher verification are still needed before revenue exists. Actual publisher revenue share depends on the network's terms; a placeholder cannot guarantee 100% revenue.
 
 ## Web-only
 The Gradio UI includes How It Works, Examples, FAQ, Privacy Policy, Terms of Use and HTML ad-slot placeholders. This project is web-only.
