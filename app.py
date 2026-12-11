@@ -169,7 +169,7 @@ def create_video(story,style,ratio,request:gr.Request):
         yield status,None,live_readout(started_at,message="Live render status updates every second.")
 
     if result.get("error"):
-        yield "❌ "+result["error"]+"\n\nGemini and FreeModel errors automatically fall back to free animated scene cards.",None,live_readout(started_at,"Failed")
+        yield "❌ "+result["error"]+"\n\nGemini and FreeModel errors automatically fall back to free locally rendered 3D-style scene frames.",None,live_readout(started_at,"Failed")
     else:
         yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. Temporary processing files were cleaned.",result["path"],live_readout(started_at,"Completed")
 
