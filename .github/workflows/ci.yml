@@ -24,6 +24,7 @@ jobs:
           python - <<'PY'
           import asyncio
           import importlib.util
+          import json
           import shutil
           import subprocess
           import uuid
