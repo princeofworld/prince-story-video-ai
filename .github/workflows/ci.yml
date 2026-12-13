@@ -74,14 +74,13 @@ jobs:
               os.environ["AUTH_DB_PATH"] = str(Path(wallet_dir) / "wallet-test.sqlite3")
               # Verify account passwords are hashed.
               import app.auth as auth
+              os.environ["AUTH_USERS_JSON"] = str(Path(wallet_dir) / "users.json")
               ok, message = auth.create_account("inviter@example.com", "SafeTestPass123!", "SafeTestPass123!")
               assert ok, message
-              with auth._connect() as auth_db:
-                  stored_hash, stored_salt = auth_db.execute(
-                      "SELECT password_hash,salt FROM users WHERE email=?",
-                      ("inviter@example.com",),
-                  ).fetchone()
-                  assert stored_hash != "SafeTestPass123!" and len(stored_salt) >= 32
+              account_store = json.loads((Path(wallet_dir) / "users.json").read_text(encoding="utf-8"))
+              stored_user = account_store["users"]["inviter@example.com"]
+              stored_hash, stored_salt = stored_user["password_hash"], stored_user["salt"]
+              assert stored_hash != "SafeTestPass123!" and len(stored_salt) >= 32
               assert auth.login("inviter@example.com", "SafeTestPass123!")[0]
               assert not auth.login("inviter@example.com", "wrong-password")[0]
               wallet.register_new_user("inviter@example.com")
