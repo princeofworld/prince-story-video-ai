@@ -112,8 +112,14 @@ def _migrate_sqlite_users_once(data):
                 rows = db.execute(
                     "SELECT email,password_hash,salt,created_at FROM users"
                 ).fetchall()
-            except sqlite3.Error:
-                rows = []
+            except sqlite3.Error as exc:
+                # A successfully opened database without a legacy users table
+                # has nothing to migrate. Connection/storage failures below
+                # must not permanently mark the import as complete.
+                if "no such table" in str(exc).lower():
+                    rows = []
+                else:
+                    raise
         for email, password_hash, salt, created_at in rows:
             normalized = (email or "").strip().lower()
             if normalized and normalized not in data["users"]:
@@ -124,7 +130,8 @@ def _migrate_sqlite_users_once(data):
                 }
                 imported += 1
     except (DB_ERRORS + (RuntimeError, ValueError, OSError)) as exc:
-        logging.warning("Could not import legacy SQLite account records: %s", exc)
+        logging.warning("Could not import legacy SQLite account records; migration will retry on next login: %s", exc)
+        return data
     data["sqlite_import_complete"] = True
     if imported:
         logging.warning("Imported %d existing account record(s) into persistent users.json.", imported)
