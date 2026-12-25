@@ -20,7 +20,7 @@ jobs:
         run: pip install -r requirements.txt "gradio[oauth,mcp]==6.33.0" "spaces==0.52.1"
       - name: Import Gradio app and run a short end-to-end render
         run: |
-          python -m py_compile app.py app/__init__.py app/database.py app/auth.py app/wallet.py app/ad_rewards.py app/admin_wallet.py app/pipeline.py app/matrix3d_backend.py matrix3d_worker.py colab_worker.py
+          python -m py_compile app.py app/__init__.py app/database.py app/auth.py app/wallet.py app/ad_rewards.py app/admin_wallet.py app/pipeline.py app/matrix3d_backend.py app/quality_backend.py matrix3d_worker.py quality_worker.py colab_worker.py
           python - <<'PY'
           import asyncio
           import importlib.util
