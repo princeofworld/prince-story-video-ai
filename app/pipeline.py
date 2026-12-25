@@ -545,9 +545,9 @@ def generate_video(job_id,story,style,ratio,duration,update):
             folder=Path(temp_name); clips=[]
             for i,scene in enumerate(scenes):
                 engine = os.getenv("VIDEO_ENGINE", "local").strip().lower()
-                ai_video_selected = engine in {"cogvideox", "cogvideo-x", "remote", "colab", "remote-cogvideo"}
+                ai_video_selected = engine in {"cogvideox", "cogvideo-x", "remote", "colab", "remote-cogvideo", "matrix3d"}
                 update(stage=f"Generating Scene {i+1}",current_scene=i+1,progress=8+int(67*i/count),
-                       message=f"{'Generating AI video' if ai_video_selected else ('Rendering 3D scene and camera motion' if style=='3D' else 'Rendering scene')} {i+1}/{count}…",
+                       message=f"{'Generating Matrix-3D world environment' if engine == 'matrix3d' else ('Generating AI video' if ai_video_selected else ('Rendering 3D scene and camera motion' if style=='3D' else 'Rendering scene'))} {i+1}/{count}…",
                        scene_status={"index":i+1,"status":"generating"})
                 raw=folder/f"raw-{i+1:02d}.mp4"; normalized=folder/f"scene-{i+1:02d}.mp4"
                 generated_by_ai = False
@@ -568,6 +568,11 @@ def generate_video(job_id,story,style,ratio,duration,update):
                             "Remote GPU video generation returned no video. Check VIDEO_API_URL, "
                             "VIDEO_API_KEY, and that your Colab GPU session is still running."
                         )
+                elif engine == "matrix3d":
+                    from app.matrix3d_backend import generate_scene_video
+                    generated_by_ai = generate_scene_video(scene, raw, seconds, ratio, style)
+                    if not generated_by_ai:
+                        raise RuntimeError("Matrix-3D worker returned no environment video.")
                 if not generated_by_ai:
                     # Free CPU fallback; this is a rendered 3D scene with camera motion,
                     # not a diffusion-generated video.
