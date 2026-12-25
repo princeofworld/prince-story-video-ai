@@ -80,6 +80,14 @@ The main Hugging Face CPU Space does **not** install PyTorch, Transformers, or t
 
 The worker requires CUDA and model downloads, and actual VRAM needs depend on the selected model and runtime. No GPU test has been performed as part of this repository integration. The score should be used as a prompt-alignment hint, not as an automatic pass/fail gate. See the upstream [VQAScore usage and model notes](https://github.com/linzhiqiu/t2v_metrics#video-text-scoring).
 
+## Hindi character-dialogue shorts and dual exports
+
+The generation UI now defaults to a 50-second Hindi short with a narrator plus named character dialogue. Storyboard providers are asked for Devanagari Hindi narration and concise, speaker-attributed dialogue. Edge-TTS uses a dedicated narrator voice and a stable voice per named character (EDGE_TTS_NARRATOR_VOICE, EDGE_TTS_CHARACTER_VOICE_MALE, and EDGE_TTS_CHARACTER_VOICE_FEMALE); eSpeak Hindi is the local fallback. No background-music track is added.
+
+Choose Both (16:9 + 9:16) to render one 16:9 master and derive a 9:16 center-cropped MP4 in the same job. The page previews the 16:9 file and exposes the vertical MP4 as a separate download. Keep important characters and action near the center of the frame because the vertical version is cropped from the wide master.
+
+For genuine diffusion-generated motion, connect the optional authenticated Colab GPU worker and select VIDEO_ENGINE=remote; the default CPU deployment continues to use the built-in 3D mesh renderer with camera motion. A CPU render is not the same as diffusion-generated character animation, and free GPU availability is not guaranteed.
+
 ## Zero-cost operation
 The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
 
