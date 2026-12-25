@@ -92,6 +92,9 @@ def _decode_scenes(raw: str):
         decoded.append({"prompt": str(scene.get("prompt", "")).strip()[:1200],
                         "narration": narration, "action": str(scene.get("action", "")).strip()[:240],
                         "dialogue": dialogue, "speaker_lock": speakers})
+    used_character_ids = {line["speaker_id"] for scene in decoded for line in scene["dialogue"]}
+    if len(used_character_ids) < 2:
+        raise ValueError("Storyboard speaker-lock error: dialogue must include at least two distinct character speaker ids.")
     return decoded
 
 
