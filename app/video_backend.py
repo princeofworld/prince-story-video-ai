@@ -45,10 +45,12 @@ def generate_scene_video(scene, output_path: Path, seconds: float, width: int, h
     pipe = _get_pipeline()
     profile = scene.get("character_profile") or {}
     outfit = profile.get("outfit", (48, 91, 153))
+    character = os.getenv("COGVIDEOX_CHARACTER", "one consistent young adult animated protagonist with short dark hair, warm medium-brown skin, expressive brown eyes, and a blue jacket").strip()
     prompt = (
         "High quality cinematic 3D animated family-film scene, coherent character "
         "design, expressive natural body movement, detailed environment, smooth "
         "motion, cinematic lighting. Keep the same protagonist throughout the story. "
+        f"Use this exact recurring protagonist design in every scene: {character}. "
         f"Character clothing main color RGB {tuple(outfit)}. "
         f"Visible action: {scene.get('action', '')}. "
         f"Scene: {scene.get('prompt', '')}. "
@@ -60,7 +62,8 @@ def generate_scene_video(scene, output_path: Path, seconds: float, width: int, h
     )
     steps = max(10, min(50, int(os.getenv("COGVIDEOX_STEPS", "30"))))
     frames = max(17, min(49, int(os.getenv("COGVIDEOX_FRAMES", "49"))))
-    seed = int(os.getenv("COGVIDEOX_SEED", "1234")) + int(index)
+    # Reuse one seed across scenes to reduce visual identity drift.
+    seed = int(os.getenv("COGVIDEOX_SEED", "1234"))
     generator = torch.Generator(device="cuda").manual_seed(seed)
 
     result = pipe(
