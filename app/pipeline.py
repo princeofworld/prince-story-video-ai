@@ -101,12 +101,12 @@ def _gemini_scenes(story: str, style: str, count: int):
         return []
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
     endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + quote(model, safe="") + ":generateContent?key=" + quote(key, safe="")
-    prompt = (f"Create exactly {count} sequential scenes for a {style} video. Return only JSON "
-              '{"scenes":[{"prompt":"visual description","narration":"short narrator line in Hindi","action":"one visible action","dialogue":[{"speaker":"character name","text":"short Hindi line","voice":"male or female"}]}]}. '
-              "Use Devanagari Hindi for ALL spoken lines. Each scene has one short narrator line and, where natural, one or two short character dialogue lines. "
-              "Keep each line concise so the complete narration and dialogue fits a 40–60 second short. Never add music, sound effects or English speech. "
-              "Keep named characters, face, clothing and proportions consistent across scenes. Attribute every dialogue line to the correct character. "
-              "Give each scene one specific visible action; avoid generic standing poses. STORY:\n" + story)
+    prompt = (f"Create exactly {count} sequential scenes for a {style} video. Return only JSON matching speaker-lock v1: "
+              '{"speaker_lock":{"version":1,"speakers":[{"id":"narrator","name":"कथावाचक","voice":"narrator"},{"id":"sheru","name":"शेरू","voice":"male"},{"id":"rani","name":"रानी","voice":"female"}]},'
+              '"scenes":[{"prompt":"visual description","narration":"Hindi Devanagari line","action":"visible action","dialogue":[{"speaker_id":"sheru","text":"Hindi dialogue"}]}]}. '
+              "Every dialogue must reference a registered speaker id; id, display name and voice are globally locked. "
+              "All narration and dialogue must be Hindi Devanagari only, with no Latin-script words. Keep total spoken content within 40 seconds. "
+              "No music or sound effects. Preserve character appearance and give every scene a visible action. STORY:\n" + story)
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.6}}
     req = Request(endpoint, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
@@ -121,10 +121,11 @@ def _freemodel_scenes(story: str, style: str, count: int):
         return []
     base = os.getenv("FREEMODEL_BASE_URL", "https://freemodel.in/v1").strip().rstrip("/")
     model = os.getenv("FREEMODEL_MODEL", "deepseek-v4.1-flash-1017").strip()
-    prompt = (f"Create exactly {count} sequential scenes for a {style} video. Return only JSON "
-              '{"scenes":[{"prompt":"visual description","narration":"short Hindi narrator line","action":"visible action","dialogue":[{"speaker":"character name","text":"short Hindi dialogue","voice":"male or female"}]}]}. '
-              "Use Devanagari Hindi for every spoken line. Add a short narrator line and, where appropriate, one or two short character lines per scene. "
-              "Keep all speech concise enough for a 40–60 second video. No music, sound effects or English speech. Preserve character identity and attribute dialogue to named speakers.\nSTORY:\n" + story)
+    prompt = (f"Create exactly {count} sequential scenes for a {style} video. Return only JSON matching speaker-lock v1: "
+              '{"speaker_lock":{"version":1,"speakers":[{"id":"narrator","name":"कथावाचक","voice":"narrator"},{"id":"sheru","name":"शेरू","voice":"male"},{"id":"rani","name":"रानी","voice":"female"}]},'
+              '"scenes":[{"prompt":"visual description","narration":"Hindi Devanagari line","action":"visible action","dialogue":[{"speaker_id":"sheru","text":"Hindi dialogue"}]}]}. '
+              "Only use registered speaker ids; id, display name and voice are globally locked. All speech must be Hindi Devanagari only with no Latin-script words. "
+              "Keep total speech within 40 seconds. No music or sound effects. Preserve character identity. STORY:\n" + story)
     body = {"model": model, "messages": [
         {"role": "system", "content": "Create coherent video storyboards. Output valid JSON only."},
         {"role": "user", "content": prompt}], "temperature": 0.6}
