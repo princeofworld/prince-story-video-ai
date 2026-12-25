@@ -558,7 +558,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
                             scene, raw, seconds, width, height, i + 1
                         )
                     except Exception as model_error:
-                        if os.getenv("COGVIDEOX_FALLBACK", "1").strip().lower() not in {"1", "true", "yes"}:
+                        if os.getenv("COGVIDEOX_FALLBACK", "0").strip().lower() not in {"1", "true", "yes"}:
                             raise
                         update(message=f"AI video engine unavailable; using local fallback ({str(model_error)[:180]})")
                 if not generated_by_ai:
