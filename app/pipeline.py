@@ -656,7 +656,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
         scenes=split_story(story,style)
         count=len(scenes); seconds=float(duration)/count
         update(total_scenes=count,scenes=[{"index":i+1,"status":"pending","prompt":s["prompt"]} for i,s in enumerate(scenes)],
-               stage="Generating scenes",progress=8)
+               stage="Generating scenes",progress=8,engine_mode=effective_engine_mode)
         both_formats = str(ratio).lower().startswith("both")
         width,height=(1280,720) if ratio=="16:9" or both_formats else (720,1280)
         with tempfile.TemporaryDirectory(prefix=f".{job_id}-",dir=str(WORK)) as temp_name:
@@ -678,8 +678,9 @@ def generate_video(job_id,story,style,ratio,duration,update):
                     except Exception as model_error:
                         if os.getenv("COGVIDEOX_FALLBACK", "0").strip().lower() not in {"1", "true", "yes"}:
                             raise
+                        effective_engine_mode = "🟠 **CPU FALLBACK ACTIVE** — CogVideoX failed and COGVIDEOX_FALLBACK=1 explicitly permits CPU mesh/camera rendering."
                         update(message=f"EXPLICIT CPU FALLBACK ACTIVE — AI video engine unavailable ({str(model_error)[:180]}).",
-                               engine_mode="🟠 **CPU FALLBACK ACTIVE** — CogVideoX failed and COGVIDEOX_FALLBACK=1 explicitly permits CPU mesh/camera rendering.")
+                               engine_mode=effective_engine_mode)
                 elif engine in {"remote", "colab", "remote-cogvideo"}:
                     generated_by_ai = provider_clip(scene, raw, seconds, ratio, style)
                     if not generated_by_ai:
@@ -693,7 +694,11 @@ def generate_video(job_id,story,style,ratio,duration,update):
                     if not generated_by_ai:
                         raise RuntimeError("Matrix-3D worker returned no environment video.")
                 if generated_by_ai and engine in {"remote","colab","remote-cogvideo"}:
-                    update(engine_mode="🟢 **COLAB GPU WORKER · ACTIVE** — remote scene video received.")
+                    effective_engine_mode = "🟢 **COLAB GPU WORKER · ACTIVE** — remote scene video received."
+                    update(engine_mode=effective_engine_mode)
+                elif generated_by_ai and engine in {"cogvideox","cogvideo-x"}:
+                    effective_engine_mode = "🟢 **LOCAL CUDA VIDEO MODEL · ACTIVE** — AI scene video received."
+                    update(engine_mode=effective_engine_mode)
                 if not generated_by_ai:
                     # Free CPU fallback; this is a rendered 3D scene with camera motion,
                     # not a diffusion-generated video.
@@ -710,7 +715,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
                      "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", str(normalized)]
                 run(normalize_cmd)
                 clips.append(normalized)
-                update(progress=8+int(67*(i+1)/count),scene_status={"index":i+1,"status":"done"})
+                update(progress=8+int(67*(i+1)/count),scene_status={"index":i+1,"status":"done"},engine_mode=effective_engine_mode)
             update(stage="Narration and subtitles",progress=78,message="Creating Hindi-only narration, speaker-locked character voices and timed subtitles…",engine_mode=effective_engine_mode)
             audio,subtitles=make_narration(scenes,folder,int(duration))
             concat=folder/"concat.txt"
@@ -718,7 +723,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
             silent=folder/"joined.mp4"
             run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-t",str(duration),
                  "-c:v","libx264","-preset","ultrafast","-crf","23","-pix_fmt","yuv420p",str(silent)])
-            update(stage="Final render",progress=88,message="Burning subtitles and mixing narration…")
+            update(stage="Final render",progress=88,message="Burning subtitles and mixing narration…",engine_mode=effective_engine_mode)
             output=final_dir/"final.mp4"
             cmd=["ffmpeg","-y","-i",str(silent)]
             if audio: cmd+=["-i",str(audio)]
@@ -739,7 +744,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
         quality_key = os.getenv("QUALITY_CHECKER_KEY", "").strip()
         if quality_url and quality_key:
             try:
-                update(stage="AI quality check",progress=97,message="Checking how well the final video matches your story…")
+                update(stage="AI quality check",progress=97,message="Checking how well the final video matches your story…",engine_mode=effective_engine_mode)
                 from app.quality_backend import evaluate_video
                 quality_result = evaluate_video(output, story, quality_url, quality_key)
                 (final_dir / "quality.json").write_text(
