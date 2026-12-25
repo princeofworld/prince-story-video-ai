@@ -544,11 +544,12 @@ def generate_video(job_id,story,style,ratio,duration,update):
         with tempfile.TemporaryDirectory(prefix=f".{job_id}-",dir=str(WORK)) as temp_name:
             folder=Path(temp_name); clips=[]
             for i,scene in enumerate(scenes):
+                engine = os.getenv("VIDEO_ENGINE", "local").strip().lower()
+                ai_video_selected = engine in {"cogvideox", "cogvideo-x"}
                 update(stage=f"Generating Scene {i+1}",current_scene=i+1,progress=8+int(67*i/count),
-                       message=f"Rendering {'3D scene image and camera motion' if style=='3D' else 'animated scene'} {i+1}/{count}…",
+                       message=f"{'Generating AI video' if ai_video_selected else ('Rendering 3D scene and camera motion' if style=='3D' else 'Rendering scene')} {i+1}/{count}…",
                        scene_status={"index":i+1,"status":"generating"})
                 raw=folder/f"raw-{i+1:02d}.mp4"; normalized=folder/f"scene-{i+1:02d}.mp4"
-                engine = os.getenv("VIDEO_ENGINE", "local").strip().lower()
                 generated_by_ai = False
                 if engine in {"cogvideox", "cogvideo-x"}:
                     try:
