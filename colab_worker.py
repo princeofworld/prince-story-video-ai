@@ -1,6 +1,7 @@
 """Authenticated HTTP worker for PRINCE STORY VIDEO AI's temporary Colab GPU runtime."""
 import base64
 import os
+import secrets
 import tempfile
 import threading
 from pathlib import Path
@@ -52,7 +53,7 @@ def health():
 def generate(body: GenerateRequest, authorization: str = Header(default="")):
     if not API_TOKEN:
         raise HTTPException(503, "Worker token is not configured.")
-    if authorization != "Bearer " + API_TOKEN:
+    if not secrets.compare_digest(authorization, "Bearer " + API_TOKEN):
         raise HTTPException(401, "Unauthorized.")
     if not torch.cuda.is_available():
         raise HTTPException(503, "Colab GPU runtime is not available.")
