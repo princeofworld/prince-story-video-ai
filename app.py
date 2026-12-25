@@ -12,7 +12,7 @@ import spaces
 @spaces.GPU(duration=1)
 def _zerogpu_startup_compatibility_probe():
     return True
-from app.pipeline import WORK, generate_video
+from app.pipeline import WORK, generate_video, video_engine_status
 from app.auth import create_account, login
 from app.wallet import register_new_user, reserve_video, refund_video, wallet_summary, referral_count
 from app.ad_rewards import WITHDRAWAL_MILESTONE_COINS
@@ -130,16 +130,17 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
     global ACTIVE
     story = (story or "").strip()
     email = session_email(auth_token, request)
+    mode_label = video_engine_status()
     if not email:
-        yield "Please sign up or log in before generating a video.", None, None, ""
+        yield "Please sign up or log in before generating a video.", None, None, mode_label, ""
         return
     if len(story) < 10:
-        yield "Enter at least 10 characters of story text.", None, None, ""
+        yield "Enter at least 10 characters of story text.", None, None, mode_label, ""
         return
     ip = ip_for(request)
     with LOCK:
         if ACTIVE >= MAX_ACTIVE:
-            yield "⏳ Free Space is busy. Retry shortly; no credits were charged.", None, None, ""
+            yield "⏳ Free Space is busy. Retry shortly; no credits were charged.", None, None, mode_label, ""
             return
         ACTIVE += 1
     job = uuid.uuid4().hex
@@ -148,7 +149,7 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
     except ValueError as exc:
         with LOCK:
             ACTIVE = max(0, ACTIVE - 1)
-        yield "⛔ " + str(exc), None, None, ""
+        yield "⛔ " + str(exc), None, None, mode_label, ""
         return
     started_at = time.monotonic()
     events = queue.Queue()
@@ -158,18 +159,27 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
     def update(**v):
         events.put({"stage": str(v.get("stage", "Working")),
                     "progress": int(v.get("progress", 0) or 0),
-                    "message": str(v.get("message", "Rendering…"))})
+                    "message": str(v.get("message", "Rendering…")),
+                    "engine_mode": str(v.get("engine_mode", video_engine_status()))})
 
     def worker():
         global ACTIVE
         try:
-            generate_video(job, story, style, ratio, 50, update)
-            output = WORK / job / "final.mp4"
+            generated = generate_video(job, story, style, ratio, 40, update)
+            if not isinstance(generated, dict) or generated.get("status") != "completed":
+                raise RuntimeError((generated or {}).get("error", "Video pipeline did not complete."))
+            outputs = generated.get("outputs", {})
+            output = Path(outputs.get("16:9", {}).get("path") or "")
+            vertical_path = outputs.get("9:16", {}).get("path")
+            vertical = Path(vertical_path) if vertical_path else None
             if not output.is_file():
-                raise RuntimeError("MP4 output was not created.")
+                raise RuntimeError("16:9 MP4 output is missing.")
+            if str(ratio).lower().startswith("both") and (vertical is None or not vertical.is_file()):
+                raise RuntimeError("9:16 MP4 output is missing.")
             result["path"] = str(output)
-            vertical = WORK / job / "final-9x16.mp4"
-            result["vertical_path"] = str(vertical) if vertical.is_file() else None
+            result["vertical_path"] = str(vertical) if vertical and vertical.is_file() else None
+            result["outputs"] = outputs
+            result["engine_mode"] = generated.get("engine_mode", video_engine_status())
         except Exception as exc:
             result["error"] = str(exc)[:400]
         finally:
@@ -184,26 +194,31 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
 
     threading.Thread(target=worker, daemon=True).start()
     allowance = ("today’s free video" if reservation == "daily_free" else f"{charged} credits charged")
-    yield f"**Accepted · {allowance}**\n\nCreating 6–8 scenes (~50 seconds), Hindi narrator + character voices…", None, None, live_readout(started_at)
+    yield f"**Accepted · {allowance}**\n\nCreating scenes (maximum 40 seconds), Hindi narrator + speaker-locked character voices…", None, None, mode_label, live_readout(started_at)
     latest_stage, latest_progress, latest_message = "Starting", 0, "Preparing the render…"
     while True:
         try:
             item = events.get(timeout=1)
         except queue.Empty:
             status = f"**{latest_stage} · {latest_progress}%**\n\n{latest_message}\n\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
-            yield status, None, None, live_readout(started_at, message="Live render status updates every second.")
+            yield status, None, None, mode_label, live_readout(started_at, message="Live render status updates every second.")
             continue
         if item is None:
             break
         latest_stage, latest_progress, latest_message = item["stage"], item["progress"], item["message"]
+        mode_label = item.get("engine_mode", mode_label)
         status = f"**{latest_stage} · {latest_progress}%**\n\n{latest_message}\n\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
-        yield status, None, None, live_readout(started_at, message="Live render status updates every second.")
+        yield status, None, None, mode_label, live_readout(started_at, message="Live render status updates every second.")
 
     if result.get("error"):
         refund_video(email, job, reservation)
-        yield "❌ " + result["error"] + "\n\nYour allowance/credits were refunded. Optional image-provider errors automatically fall back to the built-in CPU 3D mesh renderer.", None, None, live_readout(started_at, "Failed")
+        yield "❌ " + result["error"] + "\n\nYour allowance/credits were refunded. The selected engine mode is shown above; GPU mode does not silently fall back to CPU.", None, None, mode_label, live_readout(started_at, "Failed")
     else:
-        yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. The vertical 9:16 file is available below when both formats were selected.", result["path"], result.get("vertical_path"), live_readout(started_at, "Completed")
+        outputs = result.get("outputs", {})
+        summary = ("✅ **MP4 outputs ready · maximum 40 seconds**\n\n"
+                   f"**16:9:** {outputs.get('16:9', {}).get('status')} — {outputs.get('16:9', {}).get('path')}\n\n"
+                   f"**9:16:** {outputs.get('9:16', {}).get('status')} — {outputs.get('9:16', {}).get('path')}")
+        yield summary, result["path"], result.get("vertical_path"), result.get("engine_mode", mode_label), live_readout(started_at, "Completed")
 
 LOGO_SVG=Path(__file__).parent.joinpath("assets","prince-logo.svg").read_text(encoding="utf-8").replace("<svg ", "<svg class='brand-mark' ", 1)
 
