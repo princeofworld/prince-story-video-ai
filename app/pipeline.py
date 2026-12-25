@@ -517,7 +517,7 @@ def _make_srt(scenes,total_seconds,path):
         for item in scene.get("dialogue",[]) if isinstance(scene.get("dialogue",[]),list) else []:
             if isinstance(item,dict) and str(item.get("text","")).strip():
                 speech.append(str(item.get("speaker","पात्र"))+": "+str(item.get("text","")).strip())
-        caption="\\n".join(speech)
+        caption="\n".join(speech)
         if not caption: continue
         start=total_seconds*i/len(scenes); end=total_seconds*(i+1)/len(scenes)
         lines.extend([str(sum(1 for x in lines if x=="")+1),f"{stamp(start)} --> {stamp(end)}",
@@ -590,7 +590,7 @@ def make_narration(scenes,folder,total_seconds):
     if not pieces:
         return None,subtitles
     concat=folder/"speech-concat.txt"
-    concat.write_text("".join("file '"+piece.name+"'\\n" for piece in pieces),encoding="utf-8")
+    concat.write_text("".join("file '"+piece.name+"'\n" for piece in pieces),encoding="utf-8")
     run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-ar","24000","-ac","1","-c:a","pcm_s16le",str(audio)])
     return audio,subtitles
 
