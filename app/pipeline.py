@@ -103,6 +103,25 @@ def split_story(story: str, style: str):
     scenes = scenes[:8]
     while len(scenes) < 6:
         scenes.append({"prompt": f"{style} visual continuation, consistent characters and setting.", "narration": ""})
+
+    # Derive one stable character identity from the complete story, not each
+    # individual scene. Every rendered scene receives the same visual profile.
+    identity_seed = int(__import__("hashlib").sha256(story.encode("utf-8")).hexdigest()[:8], 16)
+    outfit_palette = [
+        ((42, 91, 158), (35, 49, 78), (54, 35, 29)),
+        ((126, 67, 52), (49, 59, 83), (38, 28, 24)),
+        ((54, 125, 91), (55, 61, 74), (67, 43, 32)),
+        ((128, 91, 157), (47, 55, 73), (31, 27, 24)),
+    ]
+    outfit, trousers, hair = outfit_palette[identity_seed % len(outfit_palette)]
+    character_profile = {
+        "outfit": outfit,
+        "trousers": trousers,
+        "hair": hair,
+        "skin": (190, 139, 104),
+    }
+    for scene in scenes:
+        scene["character_profile"] = character_profile
     return scenes
 
 
@@ -311,17 +330,24 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
             cylinder(x,1.2,0,1.8,.16,(91,64,44))
             sphere(x,1.2,2.5, .9,.8,1.15,(45,112+(j%3)*8,76),12,8)
             sphere(x-.25,.9,2.7,.55,.5,.72,(69,145,91),12,7)
-    else:
-        # A fully volumetric character: torso, head, hair, arms and legs.
-        cube(0,.9,1.45,1.05,.72,1.35,(48,91,153))
-        sphere(0,.65,2.45,.47,.43,.49,(190,139,104),16,10)
-        sphere(0,.62,2.77,.49,.45,.2,(45,38,36),16,7)
-        cylinder(-.31,.9,.12,1.0,.17,(48,61,94),10)
-        cylinder(.31,.9,.12,1.0,.17,(48,61,94),10)
-        cylinder(-.69,.85,1.05,2.0,.13,(190,139,104),10)
-        cylinder(.69,.85,1.05,2.0,.13,(190,139,104),10)
-        # A nearby 3D prop gives the scene a second depth layer.
-        sphere(2.25,1.2,.55,.42,.42,.42,(225,164,78),14,9)
+    # Render the same foreground hero in every environment. Stable colours
+    # and proportions make the protagonist recognisable across scene cuts.
+    profile = scene.get("character_profile") or {}
+    outfit = tuple(profile.get("outfit", (48, 91, 153)))
+    trousers = tuple(profile.get("trousers", (48, 61, 94)))
+    hair = tuple(profile.get("hair", (45, 38, 36)))
+    skin = tuple(profile.get("skin", (190, 139, 104)))
+    # Keep the hero slightly off-centre so the environment remains visible.
+    hero_x = -1.35
+    cube(hero_x,.9,1.45,1.05,.72,1.35,outfit)
+    sphere(hero_x,.65,2.45,.47,.43,.49,skin,16,10)
+    sphere(hero_x,.62,2.77,.49,.45,.2,hair,16,7)
+    cylinder(hero_x-.31,.9,.12,1.0,.17,trousers,10)
+    cylinder(hero_x+.31,.9,.12,1.0,.17,trousers,10)
+    cylinder(hero_x-.69,.85,1.05,2.0,.13,skin,10)
+    cylinder(hero_x+.69,.85,1.05,2.0,.13,skin,10)
+    # A consistent small companion prop anchors the protagonist visually.
+    sphere(hero_x+2.25,1.2,.55,.42,.42,.42,(225,164,78),14,9)
 
     # Additional foreground props and a visible ground plane.
     for j in range(7):
