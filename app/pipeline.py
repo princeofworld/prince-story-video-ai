@@ -39,7 +39,8 @@ def _decode_scenes(raw: str):
     if not isinstance(items, list):
         return []
     return [{"prompt": str(x.get("prompt", "")).strip()[:1200],
-             "narration": str(x.get("narration", "")).strip()[:700]}
+             "narration": str(x.get("narration", "")).strip()[:700],
+             "action": str(x.get("action", "")).strip()[:240]}
             for x in items if isinstance(x, dict) and str(x.get("prompt", "")).strip()]
 
 
@@ -50,8 +51,8 @@ def _gemini_scenes(story: str, style: str, count: int):
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
     endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + quote(model, safe="") + ":generateContent?key=" + quote(key, safe="")
     prompt = (f"Create exactly {count} sequential scenes for a {style} video. Return only JSON "
-              '{"scenes":[{"prompt":"visual description","narration":"spoken narration"}]}. '
-              "Keep character continuity. Narrate naturally in the story's language; use natural Hindi "
+              '{"scenes":[{"prompt":"visual description","narration":"spoken narration","action":"one clear visible protagonist action"}]}. '
+              "Keep the same protagonist, face, hairstyle and clothing in every scene. Give each scene one specific visible action that follows the story (walking, running, waving, pointing, sitting, looking, lifting, celebrating, etc.); avoid generic standing poses. Narrate naturally in the story's language; use natural Hindi "
               "in Devanagari for Hindi speech and natural Indian English for Latin-script Hinglish. "
               "Use short, speakable sentences. STORY:\n" + story)
     body = {"contents": [{"parts": [{"text": prompt}]}],
@@ -69,8 +70,8 @@ def _freemodel_scenes(story: str, style: str, count: int):
     base = os.getenv("FREEMODEL_BASE_URL", "https://freemodel.in/v1").strip().rstrip("/")
     model = os.getenv("FREEMODEL_MODEL", "deepseek-v4.1-flash-1017").strip()
     prompt = (f"Create exactly {count} sequential scenes for a {style} video. Return only JSON "
-              '{"scenes":[{"prompt":"visual description","narration":"spoken narration"}]}. '
-              "Keep continuity; use short, speakable narration in the story's language.\nSTORY:\n" + story)
+              '{"scenes":[{"prompt":"visual description","narration":"spoken narration","action":"one clear visible protagonist action"}]}. '
+              "Keep the same protagonist, face, hairstyle and clothing in every scene. Give each scene one specific visible action that follows the story; avoid generic standing poses. Keep narration short and speakable in the story's language.\nSTORY:\n" + story)
     body = {"model": model, "messages": [
         {"role": "system", "content": "Create coherent video storyboards. Output valid JSON only."},
         {"role": "user", "content": prompt}], "temperature": 0.6}
@@ -99,10 +100,10 @@ def split_story(story: str, style: str):
             b = max(a + 1, math.floor((i + 1) * len(sentences) / count))
             narration = " ".join(sentences[a:b])
             scenes.append({"prompt": f"{style} cinematic scene illustrating: {narration[:900]}",
-                           "narration": narration[:700]})
+                           "narration": narration[:700], "action": narration[:240]})
     scenes = scenes[:8]
     while len(scenes) < 6:
-        scenes.append({"prompt": f"{style} visual continuation, consistent characters and setting.", "narration": ""})
+        scenes.append({"prompt": f"{style} visual continuation, consistent characters and setting.", "narration": "", "action": "look around the scene"})
 
     # Derive one stable character identity from the complete story, not each
     # individual scene. Every rendered scene receives the same visual profile.
@@ -258,6 +259,26 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
             f.append((i,(i+1)%segments,(i+1)%segments+segments,i+segments))
         mesh(p,f,color)
 
+    def limb(start,end,r,color,segments=10):
+        # Build a cylinder between arbitrary 3D points for poseable arms/legs.
+        direction=(end[0]-start[0],end[1]-start[1],end[2]-start[2])
+        length=math.sqrt(sum(v*v for v in direction)) or 1.0
+        axis=tuple(v/length for v in direction)
+        ref=(0.0,1.0,0.0) if abs(axis[2])>0.92 else (0.0,0.0,1.0)
+        u=(axis[1]*ref[2]-axis[2]*ref[1],axis[2]*ref[0]-axis[0]*ref[2],axis[0]*ref[1]-axis[1]*ref[0])
+        ul=math.sqrt(sum(v*v for v in u)) or 1.0
+        u=tuple(v/ul for v in u)
+        v=(axis[1]*u[2]-axis[2]*u[1],axis[2]*u[0]-axis[0]*u[2],axis[0]*u[1]-axis[1]*u[0])
+        points=[]
+        for center in (start,end):
+            for i in range(segments):
+                angle=2*math.pi*i/segments
+                points.append(tuple(center[k]+r*(math.cos(angle)*u[k]+math.sin(angle)*v[k]) for k in range(3)))
+        polys=[tuple(range(segments-1,-1,-1)),tuple(range(segments,2*segments))]
+        for i in range(segments):
+            polys.append((i,(i+1)%segments,(i+1)%segments+segments,i+segments))
+        mesh(points,polys,color)
+
     # Story-aware environment classification (English, Hinglish and Hindi).
     has = lambda *words: any(word in prompt for word in words)
     is_space = has("space","planet","galaxy","rocket","astronaut","अंतरिक्ष","ग्रह","चाँद","चांद","तारे")
@@ -342,10 +363,35 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
     cube(hero_x,.9,1.45,1.05,.72,1.35,outfit)
     sphere(hero_x,.65,2.45,.47,.43,.49,skin,16,10)
     sphere(hero_x,.62,2.77,.49,.45,.2,hair,16,7)
-    cylinder(hero_x-.31,.9,.12,1.0,.17,trousers,10)
-    cylinder(hero_x+.31,.9,.12,1.0,.17,trousers,10)
-    cylinder(hero_x-.69,.85,1.05,2.0,.13,skin,10)
-    cylinder(hero_x+.69,.85,1.05,2.0,.13,skin,10)
+    action_text=(str(scene.get("action", ""))+" "+str(scene.get("prompt", ""))+" "+str(scene.get("narration", ""))).lower()
+    is_jump=any(w in action_text for w in ("jump","leap","कूद","उछल"))
+    is_run=any(w in action_text for w in ("run","running"," दौड़","दौड़","भाग","sprint"))
+    is_walk=any(w in action_text for w in ("walk","walking","चल","जा रहा","जा रही"))
+    is_wave=any(w in action_text for w in ("wave","waving","हाथ हिला","नमस्ते","hello","greet"))
+    is_point=any(w in action_text for w in ("point","pointing","इशारा","दिखा"))
+    is_sit=any(w in action_text for w in ("sit","sitting","बैठ"))
+    base_z=0.28 if is_jump else 0.12
+    stride=0.34 if (is_run or is_walk) else 0.0
+    left_leg_end=(hero_x-.31-stride,.9,base_z+(0.12 if is_jump else 0.0))
+    right_leg_end=(hero_x+.31+stride,.9,base_z+(0.12 if is_jump else 0.0))
+    limb((hero_x-.31,.9,1.05),left_leg_end,.17,trousers)
+    limb((hero_x+.31,.9,1.05),right_leg_end,.17,trousers)
+    left_hand=(hero_x-.69,.85,2.0)
+    right_hand=(hero_x+.69,.85,2.0)
+    if is_wave:
+        right_hand=(hero_x+1.05,.85,2.75)
+    elif is_point:
+        right_hand=(hero_x+1.18,.85,2.2)
+    elif is_run or is_walk or is_jump:
+        left_hand=(hero_x-1.02,.85,1.75 if is_run else 1.9)
+        right_hand=(hero_x+1.02,.85,1.55 if is_run else 2.05)
+    if is_sit:
+        left_leg_end=(hero_x-.58,.9,.18)
+        right_leg_end=(hero_x+.58,.9,.18)
+        limb((hero_x-.31,.9,1.05),left_leg_end,.17,trousers)
+        limb((hero_x+.31,.9,1.05),right_leg_end,.17,trousers)
+    limb((hero_x-.69,.85,1.95),left_hand,.13,skin)
+    limb((hero_x+.69,.85,1.95),right_hand,.13,skin)
     # A consistent small companion prop anchors the protagonist visually.
     sphere(hero_x+2.25,1.2,.55,.42,.42,.42,(225,164,78),14,9)
 
