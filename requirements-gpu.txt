@@ -1,0 +1,6 @@
+# Install into a CUDA-enabled GPU environment only. Keep requirements.txt CPU-light.
+diffusers>=0.32.0
+transformers>=4.46.0
+accelerate>=1.1.0
+imageio>=2.36.0
+imageio-ffmpeg>=0.5.1
