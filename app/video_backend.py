@@ -81,7 +81,7 @@ def generate_scene_video(scene, output_path: Path, seconds: float, width: int, h
     import subprocess
     subprocess.run(
         [
-            "ffmpeg", "-y", "-i", str(raw_path), "-t", str(seconds),
+            "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(raw_path), "-t", str(seconds),
             "-vf",
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p",
