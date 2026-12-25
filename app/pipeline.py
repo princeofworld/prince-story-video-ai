@@ -176,7 +176,9 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
     from PIL import Image, ImageDraw, ImageFilter
     import hashlib
 
-    prompt = str(scene.get("prompt", "")).lower()
+    # Combine visual prompt and narration so Hindi/Hinglish story details also
+    # influence the environment instead of every unknown scene becoming a generic character shot.
+    prompt = (str(scene.get("prompt", "")) + " " + str(scene.get("narration", ""))).lower()
     seed = int(hashlib.sha256((prompt + str(index)).encode()).hexdigest()[:8], 16)
     palette = [
         ((34, 94, 112), (19, 42, 65), (226, 166, 93)),
@@ -237,16 +239,59 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
             f.append((i,(i+1)%segments,(i+1)%segments+segments,i+segments))
         mesh(p,f,color)
 
-    # Ground, distant rock forms and a lit sky object establish real perspective depth.
-    cube(0,2,-0.18,18,22,.35,(39,76,75))
+    # Story-aware environment classification (English, Hinglish and Hindi).
+    has = lambda *words: any(word in prompt for word in words)
+    is_space = has("space","planet","galaxy","rocket","astronaut","अंतरिक्ष","ग्रह","चाँद","चांद","तारे")
+    is_water = has("ocean","sea","river","lake","beach","underwater","समुद्र","नदी","झील","सागर","समुद्र तट")
+    is_desert = has("desert","sand dune","रेगिस्तान","मरुस्थल","रेत")
+    is_mountain = has("mountain","snow"," हिमालय","पहाड़","पर्वत","बर्फ")
+    is_forest=has("forest","tree","garden","jungle","plant","जंगल","वन","पेड़","पेड़","बगीचा")
+    is_building=has("city","building","kingdom","house","temple","village","castle","palace","शहर","महल","मंदिर","गाँव","गांव","घर","किला")
+
+    # Ground and distant forms change with the detected story setting.
+    ground_color = (20, 55, 91) if is_water else (112, 91, 61) if is_desert else (224, 231, 238) if is_mountain else (22, 28, 49) if is_space else (39, 76, 75)
+    cube(0,2,-0.18,18,22,.35,ground_color)
     for j in range(5):
         x=-7+j*3.4
-        sphere(x,5+(j%2),1.1,2.5,1.3,2.0,(55+j*3,83+j*2,105+j*2),12,7)
+        rock_color = (55+j*3,83+j*2,105+j*2)
+        if is_desert: rock_color=(154+j*5,111+j*3,70+j*2)
+        if is_mountain: rock_color=(150+j*4,166+j*3,180+j*2)
+        if is_space: rock_color=(34+j*4,39+j*3,75+j*5)
+        sphere(x,5+(j%2),1.1,2.5,1.3,2.0,rock_color,12,7)
     sphere(-4,5,7,.85,.25,.85,(250,197,127),18,10)
-
-    is_forest=any(w in prompt for w in ("forest","tree","garden","jungle","plant"))
-    is_building=any(w in prompt for w in ("city","building","kingdom","house","temple","village","castle","palace"))
-    if is_building:
+    if is_space:
+        # Layered planets and stars make the scene read as a spatial environment.
+        for j in range(18):
+            x=((j*37)%17)-8
+            y=((j*19)%12)+3
+            z=3+(j%4)*1.4
+            sphere(x,y,z,.045,.045,.045,(225,232,255),7,4)
+        sphere(4.4,5.8,5.4,1.55,1.55,1.55,(91,112,190),18,12)
+        sphere(4.0,5.2,6.1,.42,.42,.42,(160,185,225),12,8)
+        sphere(-4.6,6.4,4.4,.78,.78,.78,(195,112,103),16,10)
+    elif is_water:
+        # A layered shoreline, waves and rock islands establish depth.
+        cube(0,1.2,.02,18,20,.08,(24,91,133))
+        for j in range(7):
+            x=-7+j*2.2
+            cube(x,-1.0+(j%2)*.35,.12,1.25,.035,.025,(118,194,211))
+        sphere(-4.8,3.8,.85,2.0,1.1,.9,(79,112,103),14,8)
+        sphere(4.8,4.5,.65,1.7,1.0,.7,(84,124,108),14,8)
+    elif is_desert:
+        # Sand dunes and rock formations replace the generic green landscape.
+        for j in range(6):
+            x=-7+j*2.8
+            sphere(x,3+(j%2)*.7,.35,2.3,1.4,.5,(173+j*4,126+j*3,76+j*2),14,8)
+        cube(0,-1.0,.02,18,9,.12,(174,132,83))
+    elif is_mountain:
+        # Triangulated peaks with snow caps provide a distinct alpine setting.
+        for j in range(5):
+            x=-7+j*3.3
+            base=len(vertices)
+            mesh([(x-2.0,4,0),(x+2.0,4,0),(x,4,5.0+(j%2)*1.4),
+                  (x-1.0,3.9,3.7),(x,3.9,5.0+(j%2)*1.4),(x+.9,3.9,3.6)],
+                 [(0,1,2),(3,4,5)],(104+j*7,124+j*8,145+j*7))
+    elif is_building:
         # Main building: separate wall, side wall, roof and entrance meshes.
         cube(1.1,1.8,1.45,3.1,2.8,2.9,(174,139,103))
         cube(2.72,1.8,1.45,.18,2.8,2.9,(112,91,78))
