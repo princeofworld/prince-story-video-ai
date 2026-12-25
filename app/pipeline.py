@@ -754,8 +754,20 @@ def generate_video(job_id,story,style,ratio,duration,update):
             done_message += f" AI story-match score: {quality_result['score_percent']:.1f}/100."
         elif quality_result:
             done_message += " AI quality check was unavailable; the video is ready."
+        output_paths = {"16:9": str(output), "9:16": str(final_dir/"final-9x16.mp4") if both_formats else None}
+        output_status = {"16:9": "ready" if output.is_file() else "missing",
+                         "9:16": "ready" if both_formats and (final_dir/"final-9x16.mp4").is_file() else ("not_requested" if not both_formats else "missing")}
         update(status="done",stage="Done",progress=100,message=done_message,
-               video_url=f"/videos/{job_id}/final.mp4",vertical_video_url=(f"/videos/{job_id}/final-9x16.mp4" if both_formats else None),duration=duration,narration=bool(audio),
+               video_url=f"/videos/{job_id}/final.mp4",vertical_video_url=(f"/videos/{job_id}/final-9x16.mp4" if both_formats else None),
+               output_paths=output_paths,output_status=output_status,duration=duration,narration=bool(audio),
+               engine_mode=video_engine_status(),
                quality_score=quality_result.get("score_percent") if quality_result and quality_result.get("status") == "ok" else None)
+        return {"status":"completed","duration_seconds":duration,"outputs":{
+            "16:9":{"path":str(output),"status":output_status["16:9"]},
+            "9:16":{"path":output_paths["9:16"],"status":output_status["9:16"]}},
+            "engine_mode":video_engine_status()}
     except Exception as exc:
-        update(status="error",stage="Error",message=str(exc)[:500])
+        update(status="error",stage="Error",message=str(exc)[:500],engine_mode=video_engine_status())
+        return {"status":"failed","error":str(exc)[:500],"duration_seconds":duration,
+                "outputs":{"16:9":{"path":None,"status":"failed"},"9:16":{"path":None,"status":"failed"}},
+                "engine_mode":video_engine_status()}
