@@ -328,9 +328,12 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
         x=-6+j*2
         sphere(x,-1.8,.18,.38,.32,.2,(66,105,83),10,6)
 
-    # Camera at (0,-12,6), looking toward the scene centre.
-    cam=(0.0,-12.0,6.0)
-    target=(0.0,1.0,1.4)
+    # Vary the virtual camera between storyboard shots while keeping the
+    # same world coordinates, so consecutive scenes feel like edited coverage.
+    shot = (max(1, int(index)) - 1) % 6
+    orbit = (-0.12, -0.075, -0.025, 0.035, 0.085, 0.13)[shot]
+    cam=(math.sin(orbit)*1.8, -12.0, 6.0 + math.cos(orbit)*0.25)
+    target=((shot - 2.5) * 0.12, 1.0, 1.4 + (0.12 if shot in (1, 4) else 0.0))
     def norm(v):
         q=math.sqrt(sum(t*t for t in v)) or 1
         return tuple(t/q for t in v)
@@ -382,8 +385,12 @@ def make_local_clip(scene, path: Path, seconds: float, width: int, height: int, 
     make_3d_scene_image(scene, image_path, width, height, index, use_image_providers=not force_local_mesh)
     try:
         frames = max(1, int(round(seconds * 24)))
+        # Alternate gentle pan direction by shot to avoid repeating the
+        # exact same centred zoom on every still image.
+        pan = -1 if index % 2 else 1
         vf = (f"zoompan=z='min(zoom+0.0008,1.08)':"
-              f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={width}x{height}:fps=24,"
+              f"x='iw/2-(iw/zoom/2)+{pan}*on*0.12':"
+              f"y='ih/2-(ih/zoom/2)+on*0.035':d=1:s={width}x{height}:fps=24,"
               "eq=saturation=1.12:contrast=1.05,format=yuv420p")
         run(["ffmpeg","-y","-loop","1","-i",str(image_path),"-vf",vf,"-frames:v",str(frames),
              "-an","-c:v","libx264","-preset","ultrafast","-crf","24",str(path)])
