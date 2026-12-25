@@ -189,10 +189,20 @@ jobs:
           import os
           from unittest.mock import patch
           sample_scenes = [
-              {"prompt": f"Scene {i + 1}: a coherent cinematic shot", "narration": f"Scene {i + 1} narration"}
+              {"prompt": f"Scene {i + 1}: a coherent cinematic shot",
+               "narration": "एक दिन शेरू जंगल में गया।",
+               "dialogue": [{"speaker_id": "sheru", "text": "रानी, चलो बच्चे को ढूँढें।"}]}
               for i in range(6)
           ]
-          free_response = {"choices": [{"message": {"content": json.dumps({"scenes": sample_scenes})}}]}
+          sample_payload = {
+              "speaker_lock": {"version": 1, "speakers": [
+                  {"id": "narrator", "name": "कथावाचक", "voice": "narrator"},
+                  {"id": "sheru", "name": "शेरू", "voice": "male"},
+                  {"id": "rani", "name": "रानी", "voice": "female"}
+              ]},
+              "scenes": sample_scenes
+          }
+          free_response = {"choices": [{"message": {"content": json.dumps(sample_payload, ensure_ascii=False)}}]}
           with patch.dict(os.environ, {"FREEMODEL_API_KEY": "ci-test-key"}):
               with patch.object(pipeline, "urlopen", return_value=io.BytesIO(json.dumps(free_response).encode())) as mocked:
                   free_scenes = pipeline._freemodel_scenes("A test story.", "Cinematic", 6)
