@@ -483,7 +483,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     auth_status = gr.Markdown("**Please log in or create an account to access the video workspace.**", elem_id="auth-status")
     with gr.Column(visible=True, elem_id="auth-panel") as auth_panel:
         gr.Markdown("### Welcome to Prince Story Video AI")
-        gr.Markdown("Sign in to continue, or create your account in seconds.")
+        gr.Markdown("Sign in to create 40–60 second Hindi story videos with a narrator, character dialogue and 9:16 + 16:9 exports. No background music.")
         with gr.Row(elem_id="auth-switcher"):
             auth_login_tab = gr.Button("Login", variant="primary", elem_id="auth-login-tab")
             auth_signup_tab = gr.Button("Create account", variant="secondary", elem_id="auth-signup-tab")
@@ -557,7 +557,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 status = gr.Markdown("Your authenticated workspace is ready. Enter a story to begin.")
                 live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
             with gr.Column():
-                video = gr.Video(label="Your finished 16:9 MP4 preview", format="mp4", elem_id="output-video")
+                video = gr.Video(label="Your finished MP4 preview", format="mp4", elem_id="output-video")
                 vertical_video = gr.File(label="Download vertical 9:16 MP4", file_types=[".mp4"])
     # Branding is shown once in the top hero card; no duplicate footer.
     zerogpu_compatibility_button = gr.Button(visible=False)
