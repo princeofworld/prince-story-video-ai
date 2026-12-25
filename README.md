@@ -37,6 +37,20 @@ The default deployment remains CPU Basic and uses the lightweight local renderer
 
 The model is downloaded from Hugging Face on first use and requires substantial GPU memory and disk/cache space. GPU availability, model license/terms, hardware quota and download availability depend on the hosting provider. The CPU Basic Space cannot run this diffusion model; leaving `VIDEO_ENGINE=local` preserves the existing free CPU path. CogVideoX output is generated independently per scene, so exact face/wardrobe consistency across all clips is not guaranteed yet.
 
+## Optional free Colab GPU connection (remote worker)
+
+A temporary Google Colab GPU can be connected to this app without changing the default CPU deployment:
+
+1. Open [the PRINCE Colab GPU notebook](https://colab.research.google.com/github/princeofworld/prince-story-video-ai/blob/main/notebooks/PRINCE_Colab_Free_GPU_Worker.ipynb).
+2. Select a GPU runtime if Colab offers one, then run the notebook cells in order. Free GPU availability and runtime limits are controlled by Colab and are not guaranteed.
+3. The notebook starts the authenticated CogVideoX worker and creates a temporary Cloudflare tunnel. Copy the displayed endpoint and token.
+4. In the Hugging Face Space Settings → Variables and secrets, set `VIDEO_ENGINE=remote`, `VIDEO_API_URL=https://...trycloudflare.com/generate`, `VIDEO_API_KEY` as a Secret, and `VIDEO_API_TIMEOUT=1800`.
+5. Restart the Space and keep the Colab notebook running while generating videos. When Colab disconnects, start a fresh session and replace the endpoint and token.
+
+The remote worker uses CogVideoX-2B by default and generates actual diffusion-based video clips; the main app still adds Hindi narration, subtitles, and FFmpeg stitching. Each scene is generated separately, so exact character identity across scenes is not guaranteed. The API key is required for every generation request. Never publish or share the token. This is a user-operated temporary GPU bridge, not permanent free hosting.
+
+Other open-source GPU options include [official CogVideoX](https://github.com/zai-org/CogVideo) and [Wan2GP](https://github.com/Rotabla42/Wan2GP). The included connector currently integrates CogVideoX through Colab; Wan2GP remains an alternative standalone UI and is not yet wired as an API backend.
+
 ## Zero-cost operation
 The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
 
