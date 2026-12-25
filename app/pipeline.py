@@ -217,7 +217,8 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
     vertices = []
     faces = []
 
-    def mesh(points, polygons, color, material="matte"):        base = len(vertices)
+    def mesh(points, polygons, color, material="matte"):
+        base = len(vertices)
         vertices.extend(points)
         for poly in polygons:
             for j in range(1, len(poly)-1):
@@ -436,7 +437,8 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
         intensity=max(.22,min(1.0,.38+.68*abs(dot(normal,light))))
         shade=1.12 if material=="matte" else 1.0
         rgb=tuple(max(0,min(255,int(ch*intensity*shade))) for ch in color)
-        rendered.append((depth,[(p[0],p[1]) for p in pts],rgb))    for _,points,color in sorted(rendered,key=lambda item:item[0],reverse=True):
+        rendered.append((depth,[(p[0],p[1]) for p in pts],rgb))
+    for _,points,color in sorted(rendered,key=lambda item:item[0],reverse=True):
         draw.polygon(points,fill=color)
 
     # Atmospheric bloom and a subtle vignette retain the cinematic look.
