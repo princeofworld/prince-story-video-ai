@@ -648,10 +648,11 @@ def video_engine_status():
 
 def generate_video(job_id,story,style,ratio,duration,update):
     duration = min(40.0, max(1.0, float(duration)))
+    effective_engine_mode = video_engine_status()
     final_dir=WORK/job_id
     final_dir.mkdir(parents=True,exist_ok=True)
     try:
-        update(status="running",stage="Storyboarding",progress=3,message="Creating 6–8 connected scenes…",engine_mode=video_engine_status())
+        update(status="running",stage="Storyboarding",progress=3,message="Creating 6–8 connected scenes…",engine_mode=effective_engine_mode)
         scenes=split_story(story,style)
         count=len(scenes); seconds=float(duration)/count
         update(total_scenes=count,scenes=[{"index":i+1,"status":"pending","prompt":s["prompt"]} for i,s in enumerate(scenes)],
@@ -665,7 +666,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
                 ai_video_selected = engine in {"cogvideox", "cogvideo-x", "remote", "colab", "remote-cogvideo", "matrix3d"}
                 update(stage=f"Generating Scene {i+1}",current_scene=i+1,progress=8+int(67*i/count),
                        message=f"{'Generating Matrix-3D world environment' if engine == 'matrix3d' else ('Generating Colab GPU AI video' if engine in {'remote','colab','remote-cogvideo'} else ('Generating local CUDA AI video' if ai_video_selected else ('Rendering CPU 3D mesh + camera motion' if style=='3D' else 'Rendering CPU scene')))} {i+1}/{count}…",
-                       engine_mode=video_engine_status(),scene_status={"index":i+1,"status":"generating"})
+                       engine_mode=effective_engine_mode,scene_status={"index":i+1,"status":"generating"})
                 raw=folder/f"raw-{i+1:02d}.mp4"; normalized=folder/f"scene-{i+1:02d}.mp4"
                 generated_by_ai = False
                 if engine in {"cogvideox", "cogvideo-x"}:
@@ -710,7 +711,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
                 run(normalize_cmd)
                 clips.append(normalized)
                 update(progress=8+int(67*(i+1)/count),scene_status={"index":i+1,"status":"done"})
-            update(stage="Narration and subtitles",progress=78,message="Creating Hindi-only narration, speaker-locked character voices and timed subtitles…",engine_mode=video_engine_status())
+            update(stage="Narration and subtitles",progress=78,message="Creating Hindi-only narration, speaker-locked character voices and timed subtitles…",engine_mode=effective_engine_mode)
             audio,subtitles=make_narration(scenes,folder,int(duration))
             concat=folder/"concat.txt"
             concat.write_text("".join(f"file '{p.name}'\n" for p in clips),encoding="utf-8")
@@ -760,14 +761,14 @@ def generate_video(job_id,story,style,ratio,duration,update):
         update(status="done",stage="Done",progress=100,message=done_message,
                video_url=f"/videos/{job_id}/final.mp4",vertical_video_url=(f"/videos/{job_id}/final-9x16.mp4" if both_formats else None),
                output_paths=output_paths,output_status=output_status,duration=duration,narration=bool(audio),
-               engine_mode=video_engine_status(),
+               engine_mode=effective_engine_mode,
                quality_score=quality_result.get("score_percent") if quality_result and quality_result.get("status") == "ok" else None)
         return {"status":"completed","duration_seconds":duration,"outputs":{
             "16:9":{"path":str(output),"status":output_status["16:9"]},
             "9:16":{"path":output_paths["9:16"],"status":output_status["9:16"]}},
-            "engine_mode":video_engine_status()}
+            "engine_mode":effective_engine_mode}
     except Exception as exc:
-        update(status="error",stage="Error",message=str(exc)[:500],engine_mode=video_engine_status())
+        update(status="error",stage="Error",message=str(exc)[:500],engine_mode=effective_engine_mode)
         return {"status":"failed","error":str(exc)[:500],"duration_seconds":duration,
                 "outputs":{"16:9":{"path":None,"status":"failed"},"9:16":{"path":None,"status":"failed"}},
-                "engine_mode":video_engine_status()}
+                "engine_mode":effective_engine_mode}
