@@ -197,7 +197,7 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
             break
         latest_stage, latest_progress, latest_message = item["stage"], item["progress"], item["message"]
         status = f"**{latest_stage} · {latest_progress}%**\n\n{latest_message}\n\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
-        yield status, None, live_readout(started_at, message="Live render status updates every second.")
+        yield status, None, None, live_readout(started_at, message="Live render status updates every second.")
 
     if result.get("error"):
         refund_video(email, job, reservation)
