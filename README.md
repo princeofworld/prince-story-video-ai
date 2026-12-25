@@ -23,6 +23,18 @@ A free native Gradio Space that turns a story into a narrated, subtitled video o
 - FFmpeg stitches 6–8 scenes into an approximately 40-second MP4 and burns timed subtitles into the video.
 - Intermediate files are temporary and automatically removed. Finished videos expire after `OUTPUT_RETENTION_HOURS` (default 24).
 
+## Optional open-source AI video generation (GPU)
+
+The default deployment remains CPU Basic and uses the lightweight local renderer. To enable actual diffusion-based text-to-video generation, use a CUDA-enabled GPU runtime and install `requirements-gpu.txt` in that GPU environment. Set these environment variables:
+
+- `VIDEO_ENGINE=cogvideox`
+- `COGVIDEOX_MODEL=THUDM/CogVideoX-2b` (default)
+- `COGVIDEOX_STEPS=30` (10–50; higher is slower)
+- `COGVIDEOX_FRAMES=49` (17–49)
+- `COGVIDEOX_FALLBACK=1` (fall back to the existing CPU renderer if GPU/model loading fails)
+
+The model is downloaded from Hugging Face on first use and requires substantial GPU memory and disk/cache space. GPU availability, model license/terms, hardware quota and download availability depend on the hosting provider. The CPU Basic Space cannot run this diffusion model; leaving `VIDEO_ENGINE=local` preserves the existing free CPU path. CogVideoX output is generated independently per scene, so exact face/wardrobe consistency across all clips is not guaranteed yet.
+
 ## Zero-cost operation
 The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
 
@@ -56,7 +68,7 @@ This repository uses the Gradio SDK and root `app.py`. Recommended hardware is s
 The workflow `.github/workflows/sync-huggingface.yml` pushes `main` to https://huggingface.co/spaces/PrinceCreateAI/prince-story-video-ai when the GitHub Actions secret `HF_TOKEN` is configured with write access. Without the secret, the sync step safely skips.
 
 ## Optional environment variables
-- `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_IMAGE_MODEL`
+- `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_IMAGE_MODEL`, `VIDEO_ENGINE`, `COGVIDEOX_MODEL`, `COGVIDEOX_STEPS`, `COGVIDEOX_FRAMES`, `COGVIDEOX_FALLBACK`
 - `FREEMODEL_API_KEY`, `FREEMODEL_BASE_URL`, `FREEMODEL_MODEL`, `FREEMODEL_IMAGE_MODEL`
 - `EDGE_TTS_VOICE`, `EDGE_TTS_RATE`
 - `DAILY_GENERATION_LIMIT`, `MAX_CONCURRENT_JOBS`, `MAX_EXPECTED_RENDER_SECONDS`, `OUTPUT_RETENTION_HOURS`
