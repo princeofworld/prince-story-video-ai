@@ -131,15 +131,15 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
     story = (story or "").strip()
     email = session_email(auth_token, request)
     if not email:
-        yield "Please sign up or log in before generating a video.", None, ""
+        yield "Please sign up or log in before generating a video.", None, None, ""
         return
     if len(story) < 10:
-        yield "Enter at least 10 characters of story text.", None, ""
+        yield "Enter at least 10 characters of story text.", None, None, ""
         return
     ip = ip_for(request)
     with LOCK:
         if ACTIVE >= MAX_ACTIVE:
-            yield "⏳ Free Space is busy. Retry shortly; no credits were charged.", None, ""
+            yield "⏳ Free Space is busy. Retry shortly; no credits were charged.", None, None, ""
             return
         ACTIVE += 1
     job = uuid.uuid4().hex
@@ -148,7 +148,7 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
     except ValueError as exc:
         with LOCK:
             ACTIVE = max(0, ACTIVE - 1)
-        yield "⛔ " + str(exc), None, ""
+        yield "⛔ " + str(exc), None, None, ""
         return
     started_at = time.monotonic()
     events = queue.Queue()
@@ -163,11 +163,13 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
     def worker():
         global ACTIVE
         try:
-            generate_video(job, story, style, ratio, 40, update)
+            generate_video(job, story, style, ratio, 50, update)
             output = WORK / job / "final.mp4"
             if not output.is_file():
                 raise RuntimeError("MP4 output was not created.")
             result["path"] = str(output)
+            vertical = WORK / job / "final-9x16.mp4"
+            result["vertical_path"] = str(vertical) if vertical.is_file() else None
         except Exception as exc:
             result["error"] = str(exc)[:400]
         finally:
@@ -182,14 +184,14 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
 
     threading.Thread(target=worker, daemon=True).start()
     allowance = ("today’s free video" if reservation == "daily_free" else f"{charged} credits charged")
-    yield f"**Accepted · {allowance}**\n\nCreating 6–8 scenes (~40 seconds)…", None, live_readout(started_at)
+    yield f"**Accepted · {allowance}**\n\nCreating 6–8 scenes (~50 seconds), Hindi narrator + character voices…", None, None, live_readout(started_at)
     latest_stage, latest_progress, latest_message = "Starting", 0, "Preparing the render…"
     while True:
         try:
             item = events.get(timeout=1)
         except queue.Empty:
             status = f"**{latest_stage} · {latest_progress}%**\n\n{latest_message}\n\n<progress value='{latest_progress}' max='100' style='width:100%'></progress>"
-            yield status, None, live_readout(started_at, message="Live render status updates every second.")
+            yield status, None, None, live_readout(started_at, message="Live render status updates every second.")
             continue
         if item is None:
             break
@@ -199,9 +201,9 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
 
     if result.get("error"):
         refund_video(email, job, reservation)
-        yield "❌ " + result["error"] + "\n\nYour allowance/credits were refunded. Optional image-provider errors automatically fall back to the built-in CPU 3D mesh renderer.", None, live_readout(started_at, "Failed")
+        yield "❌ " + result["error"] + "\n\nYour allowance/credits were refunded. Optional image-provider errors automatically fall back to the built-in CPU 3D mesh renderer.", None, None, live_readout(started_at, "Failed")
     else:
-        yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. Temporary processing files were cleaned.", result["path"], live_readout(started_at, "Completed")
+        yield "✅ **Video ready · 100%**\n\nYour MP4 is ready. The vertical 9:16 file is available below when both formats were selected.", result["path"], result.get("vertical_path"), live_readout(started_at, "Completed")
 
 LOGO_SVG=Path(__file__).parent.joinpath("assets","prince-logo.svg").read_text(encoding="utf-8").replace("<svg ", "<svg class='brand-mark' ", 1)
 
@@ -550,12 +552,13 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 story = gr.Textbox(label="Your story or prompt", lines=9, max_length=12000,
                                    placeholder="A young explorer discovers a hidden city beneath the desert…", elem_id="story-prompt")
                 style = gr.Dropdown(["Cinematic", "Realistic", "Anime", "3D"], value="Cinematic", label="Visual style")
-                ratio = gr.Radio(["16:9", "9:16"], value="16:9", label="Aspect ratio")
-                go = gr.Button("✦ Generate my 40-second video", variant="primary", elem_id="primary-generate")
+                ratio = gr.Radio(["Both (16:9 + 9:16)", "9:16", "16:9"], value="Both (16:9 + 9:16)", label="Aspect ratio")
+                go = gr.Button("✦ Generate my 50-second Hindi story video", variant="primary", elem_id="primary-generate")
                 status = gr.Markdown("Your authenticated workspace is ready. Enter a story to begin.")
                 live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
             with gr.Column():
-                video = gr.Video(label="Your finished MP4", format="mp4", elem_id="output-video")
+                video = gr.Video(label="Your finished 16:9 MP4 preview", format="mp4", elem_id="output-video")
+                vertical_video = gr.File(label="Download vertical 9:16 MP4", file_types=[".mp4"])
     # Branding is shown once in the top hero card; no duplicate footer.
     zerogpu_compatibility_button = gr.Button(visible=False)
 
@@ -574,7 +577,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     )
     logout_button.click(do_logout, [auth_token],
         [auth_token, auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status, workspace_panel])
-    go.click(create_video, [story, style, ratio, auth_token], [status, video, live],
+    go.click(create_video, [story, style, ratio, auth_token], [status, video, vertical_video, live],
              concurrency_limit=MAX_ACTIVE).then(refresh_wallet, [auth_token], [wallet_info])
     admin_unlock_button.click(admin_unlock, [admin_passkey, auth_token],
                               [admin_status, admin_panel, admin_wallet_view], queue=False)
