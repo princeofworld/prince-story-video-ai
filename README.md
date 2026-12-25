@@ -51,6 +51,20 @@ The remote worker uses CogVideoX-2B by default and generates actual diffusion-ba
 
 Other open-source GPU options include [official CogVideoX](https://github.com/zai-org/CogVideo) and [Wan2GP](https://github.com/Rotabla42/Wan2GP). The included connector currently integrates CogVideoX through Colab; Wan2GP remains an alternative standalone UI and is not yet wired as an API backend.
 
+## Optional Matrix-3D panoramic environment mode
+
+Matrix-3D is integrated as an **optional world/environment generator**, not as the main character-animation model. In this mode, each storyboard scene is sent to a separately hosted Matrix-3D GPU worker. Its 360-degree panoramic environment video is then normalized and stitched with the app's Hindi/English narration and subtitles. It does **not** generate a consistent animated protagonist; use the existing local 3D character renderer or the CogVideoX option when character motion is the priority.
+
+The main Hugging Face CPU Space does not install Matrix-3D or run it locally. The worker must run on Linux with an NVIDIA CUDA GPU and an installed Matrix-3D checkout:
+
+1. Review and accept the model access conditions on [Skywork/Matrix-3D on Hugging Face](https://huggingface.co/Skywork/Matrix-3D), then clone [the official Matrix-3D repository](https://github.com/SkyworkAI/Matrix-3D) with its submodules on a CUDA Linux GPU machine.
+2. Follow the official repository's installation instructions, download its checkpoints, and verify that the Matrix-3D panorama-image and panorama-video commands work locally. The published whole-pipeline minimum is 16 GB GPU memory; 480p video generation uses about 15 GB in low-VRAM mode. Hardware availability and model access are not guaranteed.
+3. Install the isolated worker API dependencies with `pip install -r requirements-matrix3d-worker.txt`.
+4. Start the worker with `MATRIX3D_ROOT=/path/to/Matrix-3D`, a strong `MATRIX3D_API_KEY`, and `python matrix3d_worker.py`. Keep the key private and expose the endpoint only over HTTPS.
+5. In the Hugging Face Space Settings → Variables and secrets, set `VIDEO_ENGINE=matrix3d`, `MATRIX3D_API_URL=https://YOUR-WORKER/generate`, and `MATRIX3D_API_KEY` as a Secret. Optionally set `MATRIX3D_API_TIMEOUT=5400`, then restart the Space.
+
+The worker defaults to 480p with Matrix-3D's VRAM-management mode and processes one job at a time. This is a panorama/environment tour, not character animation; the final app crops the panorama to the selected 16:9 or 9:16 output. Matrix-3D is **not** connected to the existing free CogVideoX Colab notebook, and a free Colab GPU is not guaranteed to have enough memory for its complete pipeline. Keep `VIDEO_ENGINE=local` or `remote` to preserve the existing generation paths.
+
 ## Zero-cost operation
 The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
 
