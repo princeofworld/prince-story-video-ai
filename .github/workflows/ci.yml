@@ -237,5 +237,7 @@ jobs:
           shutil.rmtree(pipeline.WORK / job, ignore_errors=True)
           print(f"Gradio app and offline FFmpeg render passed ({duration:.2f}s).")
           PY
+      - name: End-to-end Hindi speaker-lock and dual MP4 render (maximum 40 seconds)
+        run: python tests/e2e_story_video.py
       - name: Build Docker deployment
         run: docker build -t prince-story-video-ai .
