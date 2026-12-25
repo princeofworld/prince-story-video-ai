@@ -580,9 +580,14 @@ def generate_video(job_id,story,style,ratio,duration,update):
                         scene, raw, seconds, width, height, i + 1,
                         force_local_mesh=(style == "3D")
                     )
-                run(["ffmpeg","-y","-i",str(raw),"-t",str(seconds),"-vf",
+                normalize_cmd = ["ffmpeg", "-y"]
+                if engine == "matrix3d":
+                    # Matrix-3D panorama clips can be shorter than a storyboard beat.
+                    normalize_cmd += ["-stream_loop", "-1"]
+                normalize_cmd += ["-i", str(raw), "-t", str(seconds), "-vf",
                      f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p",
-                     "-an","-c:v","libx264","-preset","ultrafast","-crf","24",str(normalized)])
+                     "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", str(normalized)]
+                run(normalize_cmd)
                 clips.append(normalized)
                 update(progress=8+int(67*(i+1)/count),scene_status={"index":i+1,"status":"done"})
             update(stage="Narration and subtitles",progress=78,message="Creating Hindi/English narration and timed subtitles…")
