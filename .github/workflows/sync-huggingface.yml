@@ -22,8 +22,8 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           if [ -z "$HF_TOKEN" ]; then
-            echo "HF_TOKEN is not configured; skipping Space sync."
-            exit 0
+            echo "::error::HF_TOKEN is not configured. Hugging Face Space sync cannot run."
+            exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
