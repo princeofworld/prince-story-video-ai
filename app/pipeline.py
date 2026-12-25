@@ -38,10 +38,26 @@ def _decode_scenes(raw: str):
     items = parsed.get("scenes", []) if isinstance(parsed, dict) else []
     if not isinstance(items, list):
         return []
-    return [{"prompt": str(x.get("prompt", "")).strip()[:1200],
-             "narration": str(x.get("narration", "")).strip()[:700],
-             "action": str(x.get("action", "")).strip()[:240]}
-            for x in items if isinstance(x, dict) and str(x.get("prompt", "")).strip()]
+    decoded = []
+    for x in items:
+        if not isinstance(x, dict) or not str(x.get("prompt", "")).strip():
+            continue
+        dialogue = []
+        raw_dialogue = x.get("dialogue", [])
+        if isinstance(raw_dialogue, list):
+            for line in raw_dialogue[:3]:
+                if isinstance(line, dict):
+                    speaker = str(line.get("speaker", "Character")).strip()[:48]
+                    spoken = str(line.get("text", "")).strip()[:220]
+                    voice = str(line.get("voice", "")).strip().lower()[:12]
+                    if spoken:
+                        dialogue.append({"speaker": speaker or "Character", "text": spoken,
+                                         "voice": voice if voice in {"male", "female"} else ""})
+        decoded.append({"prompt": str(x.get("prompt", "")).strip()[:1200],
+                        "narration": str(x.get("narration", "")).strip()[:500],
+                        "action": str(x.get("action", "")).strip()[:240],
+                        "dialogue": dialogue})
+    return decoded
 
 
 def _gemini_scenes(story: str, style: str, count: int):
@@ -51,10 +67,11 @@ def _gemini_scenes(story: str, style: str, count: int):
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
     endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + quote(model, safe="") + ":generateContent?key=" + quote(key, safe="")
     prompt = (f"Create exactly {count} sequential scenes for a {style} video. Return only JSON "
-              '{"scenes":[{"prompt":"visual description","narration":"spoken narration","action":"one clear visible protagonist action"}]}. '
-              "Keep the same protagonist, face, hairstyle and clothing in every scene. Give each scene one specific visible action that follows the story (walking, running, waving, pointing, sitting, looking, lifting, celebrating, etc.); avoid generic standing poses. Narrate naturally in the story's language; use natural Hindi "
-              "in Devanagari for Hindi speech and natural Indian English for Latin-script Hinglish. "
-              "Use short, speakable sentences. STORY:\n" + story)
+              '{"scenes":[{"prompt":"visual description","narration":"short narrator line in Hindi","action":"one visible action","dialogue":[{"speaker":"character name","text":"short Hindi line","voice":"male or female"}]}]}. '
+              "Use Devanagari Hindi for ALL spoken lines. Each scene has one short narrator line and, where natural, one or two short character dialogue lines. "
+              "Keep each line concise so the complete narration and dialogue fits a 40–60 second short. Never add music, sound effects or English speech. "
+              "Keep named characters, face, clothing and proportions consistent across scenes. Attribute every dialogue line to the correct character. "
+              "Give each scene one specific visible action; avoid generic standing poses. STORY:\n" + story)
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.6}}
     req = Request(endpoint, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
@@ -70,8 +87,9 @@ def _freemodel_scenes(story: str, style: str, count: int):
     base = os.getenv("FREEMODEL_BASE_URL", "https://freemodel.in/v1").strip().rstrip("/")
     model = os.getenv("FREEMODEL_MODEL", "deepseek-v4.1-flash-1017").strip()
     prompt = (f"Create exactly {count} sequential scenes for a {style} video. Return only JSON "
-              '{"scenes":[{"prompt":"visual description","narration":"spoken narration","action":"one clear visible protagonist action"}]}. '
-              "Keep the same protagonist, face, hairstyle and clothing in every scene. Give each scene one specific visible action that follows the story; avoid generic standing poses. Keep narration short and speakable in the story's language.\nSTORY:\n" + story)
+              '{"scenes":[{"prompt":"visual description","narration":"short Hindi narrator line","action":"visible action","dialogue":[{"speaker":"character name","text":"short Hindi dialogue","voice":"male or female"}]}]}. '
+              "Use Devanagari Hindi for every spoken line. Add a short narrator line and, where appropriate, one or two short character lines per scene. "
+              "Keep all speech concise enough for a 40–60 second video. No music, sound effects or English speech. Preserve character identity and attribute dialogue to named speakers.\nSTORY:\n" + story)
     body = {"model": model, "messages": [
         {"role": "system", "content": "Create coherent video storyboards. Output valid JSON only."},
         {"role": "user", "content": prompt}], "temperature": 0.6}
@@ -493,41 +511,87 @@ def _make_srt(scenes,total_seconds,path):
         ms=round(value*1000); h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); s,ms=divmod(ms,1000)
         return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
     for i,scene in enumerate(scenes):
+        speech=[]
         narration=str(scene.get("narration","")).strip()
-        if not narration: continue
+        if narration: speech.append("कथावाचक: "+narration)
+        for item in scene.get("dialogue",[]) if isinstance(scene.get("dialogue",[]),list) else []:
+            if isinstance(item,dict) and str(item.get("text","")).strip():
+                speech.append(str(item.get("speaker","पात्र"))+": "+str(item.get("text","")).strip())
+        caption="\\n".join(speech)
+        if not caption: continue
         start=total_seconds*i/len(scenes); end=total_seconds*(i+1)/len(scenes)
         lines.extend([str(sum(1 for x in lines if x=="")+1),f"{stamp(start)} --> {stamp(end)}",
-                      textwrap.fill(narration.replace("-->","—"),64),""])
+                      textwrap.fill(caption.replace("-->","—"),52),""])
     path.write_text("\n".join(lines),encoding="utf-8")
 
 
-async def _edge_tts(text,output):
+async def _edge_tts(text,output,voice=None):
     import edge_tts
-    hindi=bool(re.search(r"[\u0900-\u097F]",text))
-    voice=os.getenv("EDGE_TTS_VOICE", "hi-IN-SwaraNeural" if hindi else "en-IN-NeerjaNeural")
-    rate=os.getenv("EDGE_TTS_RATE","-8%")
-    await edge_tts.Communicate(text,voice,rate=rate).save(str(output))
+    selected = voice or os.getenv("EDGE_TTS_NARRATOR_VOICE", "hi-IN-MadhurNeural")
+    rate=os.getenv("EDGE_TTS_RATE","-5%")
+    await edge_tts.Communicate(text,selected,rate=rate).save(str(output))
 
 
 def make_narration(scenes,folder,total_seconds):
-    narration=" ".join(str(s.get("narration","")).strip() for s in scenes if str(s.get("narration","")).strip())
-    audio=folder/"voice.mp3"
-    if narration:
+    """Create Hindi narrator + consistent per-character dialogue voices; no music."""
+    audio=folder/"voice.wav"
+    male_voice=os.getenv("EDGE_TTS_CHARACTER_VOICE_MALE","hi-IN-MadhurNeural")
+    female_voice=os.getenv("EDGE_TTS_CHARACTER_VOICE_FEMALE","hi-IN-SwaraNeural")
+    narrator_voice=os.getenv("EDGE_TTS_NARRATOR_VOICE","hi-IN-MadhurNeural")
+    speaker_voice={}
+    pieces=[]
+    line_number=0
+
+    def synthesize(text,voice):
+        nonlocal line_number
+        if not text.strip():
+            return
+        line_number += 1
+        source=folder/f"speech-{line_number:03d}.mp3"
+        wav=folder/f"speech-{line_number:03d}.wav"
         try:
-            asyncio.run(_edge_tts(narration,audio))
+            asyncio.run(_edge_tts(text,source,voice))
+            run(["ffmpeg","-y","-i",str(source),"-ar","24000","-ac","1","-c:a","pcm_s16le",str(wav)])
         except Exception:
-            hindi=bool(re.search(r"[\u0900-\u097F]",narration))
-            voice="hi" if hindi else "en-in"
+            source.unlink(missing_ok=True)
+            fallback=folder/f"speech-{line_number:03d}-fallback.wav"
             if shutil.which("espeak-ng"):
-                run(["espeak-ng","-v",voice,"-s","138","-a","170","-w",str(folder/"voice.wav"),narration[:12000]])
-                audio=folder/"voice.wav"
+                run(["espeak-ng","-v","hi","-s","145","-a","170","-w",str(fallback),text[:900]])
             elif shutil.which("espeak"):
-                run(["espeak","-v",voice,"-s","138","-a","170","-w",str(folder/"voice.wav"),narration[:12000]])
-                audio=folder/"voice.wav"
-            else: audio=None
-    else: audio=None
+                run(["espeak","-v","hi","-s","145","-a","170","-w",str(fallback),text[:900]])
+            else:
+                raise RuntimeError("Hindi voice generation failed: Edge-TTS and eSpeak are unavailable.")
+            run(["ffmpeg","-y","-i",str(fallback),"-ar","24000","-ac","1","-c:a","pcm_s16le",str(wav)])
+            fallback.unlink(missing_ok=True)
+        source.unlink(missing_ok=True)
+        if wav.is_file() and wav.stat().st_size:
+            pieces.append(wav)
+
+    for scene in scenes:
+        narrator=str(scene.get("narration","")).strip()
+        if narrator:
+            synthesize(narrator,narrator_voice)
+        for line in scene.get("dialogue",[]) if isinstance(scene.get("dialogue",[]),list) else []:
+            if not isinstance(line,dict):
+                continue
+            speaker=str(line.get("speaker","Character")).strip() or "Character"
+            requested=str(line.get("voice","")).lower()
+            if speaker not in speaker_voice:
+                if requested=="female":
+                    speaker_voice[speaker]=female_voice
+                elif requested=="male":
+                    speaker_voice[speaker]=male_voice
+                else:
+                    speaker_voice[speaker]=female_voice if len(speaker_voice)%2==0 else male_voice
+            synthesize(str(line.get("text","")).strip(),speaker_voice[speaker])
+
     subtitles=folder/"captions.srt"
     _make_srt(scenes,total_seconds,subtitles)
+    if not pieces:
+        return None,subtitles
+    concat=folder/"speech-concat.txt"
+    concat.write_text("".join("file '"+piece.name+"'\\n" for piece in pieces),encoding="utf-8")
+    run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-ar","24000","-ac","1","-c:a","pcm_s16le",str(audio)])
     return audio,subtitles
 
 
@@ -540,7 +604,8 @@ def generate_video(job_id,story,style,ratio,duration,update):
         count=len(scenes); seconds=float(duration)/count
         update(total_scenes=count,scenes=[{"index":i+1,"status":"pending","prompt":s["prompt"]} for i,s in enumerate(scenes)],
                stage="Generating scenes",progress=8)
-        width,height=(1280,720) if ratio=="16:9" else (720,1280)
+        both_formats = str(ratio).lower().startswith("both")
+        width,height=(1280,720) if ratio=="16:9" or both_formats else (720,1280)
         with tempfile.TemporaryDirectory(prefix=f".{job_id}-",dir=str(WORK)) as temp_name:
             folder=Path(temp_name); clips=[]
             for i,scene in enumerate(scenes):
@@ -607,6 +672,12 @@ def generate_video(job_id,story,style,ratio,duration,update):
             else: cmd+=["-an"]
             cmd+=["-movflags","+faststart",str(output)]
             run(cmd)
+            if both_formats:
+                vertical_output=final_dir/"final-9x16.mp4"
+                run(["ffmpeg","-y","-i",str(output),"-vf",
+                     "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24,format=yuv420p",
+                     "-c:v","libx264","-preset","ultrafast","-crf","23","-pix_fmt","yuv420p",
+                     "-c:a","aac","-b:a","128k","-movflags","+faststart",str(vertical_output)])
         quality_result = None
         quality_url = os.getenv("QUALITY_CHECKER_URL", "").strip()
         quality_key = os.getenv("QUALITY_CHECKER_KEY", "").strip()
@@ -623,13 +694,13 @@ def generate_video(job_id,story,style,ratio,duration,update):
                 (final_dir / "quality.json").write_text(
                     json.dumps(quality_result, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
-        done_message = "Your video is ready."
+        done_message = "Both 16:9 and 9:16 MP4 videos are ready." if both_formats else "Your video is ready."
         if quality_result and quality_result.get("status") == "ok":
             done_message += f" AI story-match score: {quality_result['score_percent']:.1f}/100."
         elif quality_result:
             done_message += " AI quality check was unavailable; the video is ready."
         update(status="done",stage="Done",progress=100,message=done_message,
-               video_url=f"/videos/{job_id}/final.mp4",duration=duration,narration=bool(audio),
+               video_url=f"/videos/{job_id}/final.mp4",vertical_video_url=(f"/videos/{job_id}/final-9x16.mp4" if both_formats else None),duration=duration,narration=bool(audio),
                quality_score=quality_result.get("score_percent") if quality_result and quality_result.get("status") == "ok" else None)
     except Exception as exc:
         update(status="error",stage="Error",message=str(exc)[:500])
