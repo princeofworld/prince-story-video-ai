@@ -154,10 +154,12 @@ def split_story(story: str, style: str):
             b = max(a + 1, math.floor((i + 1) * len(sentences) / count))
             narration = " ".join(sentences[a:b])
             scenes.append({"prompt": f"{style} cinematic scene illustrating: {narration[:900]}",
-                           "narration": narration[:700], "action": narration[:240]})
+                           "narration": narration[:120], "action": narration[:100], "dialogue": [],
+                           "speaker_lock": {"narrator":{"speaker_id":"narrator","speaker":"कथावाचक","voice":"narrator"}}})
     scenes = scenes[:8]
     while len(scenes) < 6:
-        scenes.append({"prompt": f"{style} visual continuation, consistent characters and setting.", "narration": "", "action": "look around the scene"})
+        scenes.append({"prompt": f"{style} visual continuation, consistent characters and setting.", "narration": "", "action": "look around the scene",
+                       "dialogue": [], "speaker_lock": {"narrator":{"speaker_id":"narrator","speaker":"कथावाचक","voice":"narrator"}}})
 
     # Derive one stable character identity from the complete story, not each
     # individual scene. Every rendered scene receives the same visual profile.
@@ -552,7 +554,7 @@ def _make_srt(scenes,total_seconds,path):
         if narration: speech.append("कथावाचक: "+narration)
         for item in scene.get("dialogue",[]) if isinstance(scene.get("dialogue",[]),list) else []:
             if isinstance(item,dict) and str(item.get("text","")).strip():
-                speech.append(str(item.get("speaker","पात्र"))+": "+str(item.get("text","")).strip())
+                speech.append(str(item.get("speaker",item.get("speaker_id","पात्र")))+": "+str(item.get("text","")).strip())
         caption="\n".join(speech)
         if not caption: continue
         start=total_seconds*i/len(scenes); end=total_seconds*(i+1)/len(scenes)
@@ -610,16 +612,16 @@ def make_narration(scenes,folder,total_seconds):
         for line in scene.get("dialogue",[]) if isinstance(scene.get("dialogue",[]),list) else []:
             if not isinstance(line,dict):
                 continue
-            speaker=str(line.get("speaker","Character")).strip() or "Character"
+            speaker_id=str(line.get("speaker_id",line.get("speaker","Character"))).strip() or "Character"
             requested=str(line.get("voice","")).lower()
-            if speaker not in speaker_voice:
+            if speaker_id not in speaker_voice:
                 if requested=="female":
-                    speaker_voice[speaker]=female_voice
+                    speaker_voice[speaker_id]=female_voice
                 elif requested=="male":
-                    speaker_voice[speaker]=male_voice
+                    speaker_voice[speaker_id]=male_voice
                 else:
-                    speaker_voice[speaker]=female_voice if len(speaker_voice)%2==0 else male_voice
-            synthesize(str(line.get("text","")).strip(),speaker_voice[speaker])
+                    speaker_voice[speaker_id]=female_voice if len(speaker_voice)%2==0 else male_voice
+            synthesize(str(line.get("text","")).strip(),speaker_voice[speaker_id])
 
     subtitles=folder/"captions.srt"
     _make_srt(scenes,total_seconds,subtitles)
@@ -631,11 +633,25 @@ def make_narration(scenes,folder,total_seconds):
     return audio,subtitles
 
 
+def video_engine_status():
+    engine = os.getenv("VIDEO_ENGINE", "local").strip().lower()
+    if engine in {"remote", "colab", "remote-cogvideo"}:
+        if os.getenv("VIDEO_API_URL", "").strip() and os.getenv("VIDEO_API_KEY", "").strip():
+            return "🟦 **COLAB GPU WORKER · CONFIGURED** — connectivity is verified during scene generation; remote GPU output is required."
+        return "🟠 **COLAB GPU WORKER · NOT CONNECTED** — VIDEO_API_URL / VIDEO_API_KEY missing; generation stops instead of silently using CPU."
+    if engine in {"cogvideox", "cogvideo-x"}:
+        return "🟦 **LOCAL CUDA VIDEO MODEL SELECTED** — GPU/model availability is checked during generation."
+    if engine == "matrix3d":
+        return "🟦 **MATRIX-3D REMOTE WORKER SELECTED** — remote output required; no CPU substitution."
+    return "🟡 **CPU MESH + CAMERA MODE** — Colab GPU is not selected; this is not diffusion-generated character animation."
+
+
 def generate_video(job_id,story,style,ratio,duration,update):
+    duration = min(40.0, max(1.0, float(duration)))
     final_dir=WORK/job_id
     final_dir.mkdir(parents=True,exist_ok=True)
     try:
-        update(status="running",stage="Storyboarding",progress=3,message="Creating 6–8 connected scenes…")
+        update(status="running",stage="Storyboarding",progress=3,message="Creating 6–8 connected scenes…",engine_mode=video_engine_status())
         scenes=split_story(story,style)
         count=len(scenes); seconds=float(duration)/count
         update(total_scenes=count,scenes=[{"index":i+1,"status":"pending","prompt":s["prompt"]} for i,s in enumerate(scenes)],
@@ -648,8 +664,8 @@ def generate_video(job_id,story,style,ratio,duration,update):
                 engine = os.getenv("VIDEO_ENGINE", "local").strip().lower()
                 ai_video_selected = engine in {"cogvideox", "cogvideo-x", "remote", "colab", "remote-cogvideo", "matrix3d"}
                 update(stage=f"Generating Scene {i+1}",current_scene=i+1,progress=8+int(67*i/count),
-                       message=f"{'Generating Matrix-3D world environment' if engine == 'matrix3d' else ('Generating AI video' if ai_video_selected else ('Rendering 3D scene and camera motion' if style=='3D' else 'Rendering scene'))} {i+1}/{count}…",
-                       scene_status={"index":i+1,"status":"generating"})
+                       message=f"{'Generating Matrix-3D world environment' if engine == 'matrix3d' else ('Generating Colab GPU AI video' if engine in {'remote','colab','remote-cogvideo'} else ('Generating local CUDA AI video' if ai_video_selected else ('Rendering CPU 3D mesh + camera motion' if style=='3D' else 'Rendering CPU scene')))} {i+1}/{count}…",
+                       engine_mode=video_engine_status(),scene_status={"index":i+1,"status":"generating"})
                 raw=folder/f"raw-{i+1:02d}.mp4"; normalized=folder/f"scene-{i+1:02d}.mp4"
                 generated_by_ai = False
                 if engine in {"cogvideox", "cogvideo-x"}:
@@ -661,7 +677,8 @@ def generate_video(job_id,story,style,ratio,duration,update):
                     except Exception as model_error:
                         if os.getenv("COGVIDEOX_FALLBACK", "0").strip().lower() not in {"1", "true", "yes"}:
                             raise
-                        update(message=f"AI video engine unavailable; using local fallback ({str(model_error)[:180]})")
+                        update(message=f"EXPLICIT CPU FALLBACK ACTIVE — AI video engine unavailable ({str(model_error)[:180]}).",
+                               engine_mode="🟠 **CPU FALLBACK ACTIVE** — CogVideoX failed and COGVIDEOX_FALLBACK=1 explicitly permits CPU mesh/camera rendering.")
                 elif engine in {"remote", "colab", "remote-cogvideo"}:
                     generated_by_ai = provider_clip(scene, raw, seconds, ratio, style)
                     if not generated_by_ai:
@@ -674,6 +691,8 @@ def generate_video(job_id,story,style,ratio,duration,update):
                     generated_by_ai = generate_scene_video(scene, raw, seconds, ratio, style)
                     if not generated_by_ai:
                         raise RuntimeError("Matrix-3D worker returned no environment video.")
+                if generated_by_ai and engine in {"remote","colab","remote-cogvideo"}:
+                    update(engine_mode="🟢 **COLAB GPU WORKER · ACTIVE** — remote scene video received.")
                 if not generated_by_ai:
                     # Free CPU fallback; this is a rendered 3D scene with camera motion,
                     # not a diffusion-generated video.
@@ -691,7 +710,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
                 run(normalize_cmd)
                 clips.append(normalized)
                 update(progress=8+int(67*(i+1)/count),scene_status={"index":i+1,"status":"done"})
-            update(stage="Narration and subtitles",progress=78,message="Creating Hindi/English narration and timed subtitles…")
+            update(stage="Narration and subtitles",progress=78,message="Creating Hindi-only narration, speaker-locked character voices and timed subtitles…",engine_mode=video_engine_status())
             audio,subtitles=make_narration(scenes,folder,int(duration))
             concat=folder/"concat.txt"
             concat.write_text("".join(f"file '{p.name}'\n" for p in clips),encoding="utf-8")
