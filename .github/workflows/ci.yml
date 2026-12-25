@@ -191,7 +191,8 @@ jobs:
           sample_scenes = [
               {"prompt": f"Scene {i + 1}: a coherent cinematic shot",
                "narration": "एक दिन शेरू जंगल में गया।",
-               "dialogue": [{"speaker_id": "sheru", "text": "रानी, चलो बच्चे को ढूँढें।"}]}
+               "dialogue": [{"speaker_id": "sheru" if i % 2 == 0 else "rani",
+                             "text": "रानी, चलो बच्चे को ढूँढें।" if i % 2 == 0 else "हाँ, मैं तुम्हारे साथ हूँ।"}]}
               for i in range(6)
           ]
           sample_payload = {
