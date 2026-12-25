@@ -1,0 +1,6 @@
+# Install the PyTorch build matching the worker's CUDA runtime first.
+# Then install this isolated worker dependency set.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.8
+t2v-metrics>=3.1
