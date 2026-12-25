@@ -374,6 +374,9 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
     stride=0.34 if (is_run or is_walk) else 0.0
     left_leg_end=(hero_x-.31-stride,.9,base_z+(0.12 if is_jump else 0.0))
     right_leg_end=(hero_x+.31+stride,.9,base_z+(0.12 if is_jump else 0.0))
+    if is_sit:
+        left_leg_end=(hero_x-.58,.9,.18)
+        right_leg_end=(hero_x+.58,.9,.18)
     limb((hero_x-.31,.9,1.05),left_leg_end,.17,trousers)
     limb((hero_x+.31,.9,1.05),right_leg_end,.17,trousers)
     left_hand=(hero_x-.69,.85,2.0)
@@ -385,11 +388,6 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
     elif is_run or is_walk or is_jump:
         left_hand=(hero_x-1.02,.85,1.75 if is_run else 1.9)
         right_hand=(hero_x+1.02,.85,1.55 if is_run else 2.05)
-    if is_sit:
-        left_leg_end=(hero_x-.58,.9,.18)
-        right_leg_end=(hero_x+.58,.9,.18)
-        limb((hero_x-.31,.9,1.05),left_leg_end,.17,trousers)
-        limb((hero_x+.31,.9,1.05),right_leg_end,.17,trousers)
     limb((hero_x-.69,.85,1.95),left_hand,.13,skin)
     limb((hero_x+.69,.85,1.95),right_hand,.13,skin)
     # A consistent small companion prop anchors the protagonist visually.
