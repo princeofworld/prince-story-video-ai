@@ -65,6 +65,21 @@ The main Hugging Face CPU Space does not install Matrix-3D or run it locally. Th
 
 The worker defaults to 480p with Matrix-3D's VRAM-management mode and processes one job at a time. This is a panorama/environment tour, not character animation; the final app crops the panorama to the selected 16:9 or 9:16 output. Matrix-3D is **not** connected to the existing free CogVideoX Colab notebook, and a free Colab GPU is not guaranteed to have enough memory for its complete pipeline. Keep `VIDEO_ENGINE=local` or `remote` to preserve the existing generation paths.
 
+
+## Optional AI video story-match quality check (t2v_metrics)
+
+The [t2v_metrics project](https://github.com/linzhiqiu/t2v_metrics) is an evaluator, not a video generator. PRINCE can optionally send the completed MP4 and original story prompt to a separate GPU worker and receive a VQAScore prompt-alignment estimate. The score is a rough automated signal, not a certified quality grade and not a guarantee that characters, narration, subtitles, or every story detail are correct.
+
+The main Hugging Face CPU Space does **not** install PyTorch, Transformers, or t2v_metrics. Quality scoring stays disabled unless both `QUALITY_CHECKER_URL` and `QUALITY_CHECKER_KEY` are configured:
+
+1. On a separate Linux machine with an NVIDIA CUDA GPU, install the PyTorch build matching its CUDA runtime first.
+2. Install the isolated worker dependencies with `pip install -r requirements-quality-worker.txt`.
+3. Set a long random `QUALITY_CHECKER_KEY`, optionally choose `QUALITY_MODEL=qwen3-vl-2b`, then start `uvicorn quality_worker:app --host 0.0.0.0 --port 7862`. Put the endpoint behind HTTPS and do not expose the worker without its bearer token.
+4. Set `QUALITY_CHECKER_URL=https://YOUR-WORKER/score` and `QUALITY_CHECKER_KEY` as a Secret in the Hugging Face Space. Optionally set `QUALITY_CHECKER_TIMEOUT=600` and `QUALITY_CHECKER_MAX_MB=100`, then restart the Space.
+5. Generate a video. PRINCE will run the quality check after the final MP4 is ready. If the worker is unavailable or scoring fails, the video remains available and the failure is recorded in `quality.json`; generation is not failed by the optional checker.
+
+The worker requires CUDA and model downloads, and actual VRAM needs depend on the selected model and runtime. No GPU test has been performed as part of this repository integration. The score should be used as a prompt-alignment hint, not as an automatic pass/fail gate. See the upstream [VQAScore usage and model notes](https://github.com/linzhiqiu/t2v_metrics#video-text-scoring).
+
 ## Zero-cost operation
 The CPU 3D mesh renderer, camera motion, narration fallback and FFmpeg stitching require no paid image/video API. Image-model calls are opt-in and only attempted when `GEMINI_IMAGE_MODEL` or `FREEMODEL_IMAGE_MODEL` is explicitly configured; check the provider's pricing/free quota before enabling them. No Vercel, Render, paid video service, mobile app or APK is required.
 
