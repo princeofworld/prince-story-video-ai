@@ -31,6 +31,8 @@ The default deployment remains CPU Basic and uses the lightweight local renderer
 - `COGVIDEOX_MODEL=THUDM/CogVideoX-2b` (default)
 - `COGVIDEOX_STEPS=30` (10–50; higher is slower)
 - `COGVIDEOX_FRAMES=49` (17–49)
+- `COGVIDEOX_CHARACTER=...` (optional fixed protagonist description reused across scenes)
+- `COGVIDEOX_SEED=1234` (same seed reused across scenes to reduce character drift; exact identity is not guaranteed)
 - `COGVIDEOX_FALLBACK=1` (fall back to the existing CPU renderer if GPU/model loading fails)
 
 The model is downloaded from Hugging Face on first use and requires substantial GPU memory and disk/cache space. GPU availability, model license/terms, hardware quota and download availability depend on the hosting provider. The CPU Basic Space cannot run this diffusion model; leaving `VIDEO_ENGINE=local` preserves the existing free CPU path. CogVideoX output is generated independently per scene, so exact face/wardrobe consistency across all clips is not guaranteed yet.
