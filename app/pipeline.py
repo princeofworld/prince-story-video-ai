@@ -20,11 +20,17 @@ def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
+def _is_hindi_speech(text: str):
+    text = str(text or "").strip()
+    return bool(re.search(r"[\u0900-\u097F]", text)) and not bool(re.search(r"[A-Za-z]", text))
+
+
 def _decode_scenes(raw: str):
+    """Parse storyboard JSON under the speaker-lock v1 contract."""
     raw = str(raw or "").strip()
-    if raw.startswith("```"):
-        raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
-        raw = re.sub(r"\s*```$", "", raw)
+    if raw.startswith(chr(96) * 3):
+        raw = re.sub(r"^\x60{3}(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"\s*\x60{3}$", "", raw)
     try:
         parsed = json.loads(raw)
     except (TypeError, ValueError):
@@ -35,28 +41,57 @@ def _decode_scenes(raw: str):
             parsed = json.loads(match.group(0))
         except ValueError:
             return []
-    items = parsed.get("scenes", []) if isinstance(parsed, dict) else []
-    if not isinstance(items, list):
+    if not isinstance(parsed, dict):
         return []
+    items = parsed.get("scenes", [])
+    contract = parsed.get("speaker_lock")
+    if not isinstance(items, list) or not isinstance(contract, dict) or contract.get("version") != 1:
+        raise ValueError("Storyboard contract error: speaker_lock.version=1 and scenes[] are required.")
+    raw_speakers = contract.get("speakers")
+    if not isinstance(raw_speakers, list) or not raw_speakers:
+        raise ValueError("Storyboard contract error: speaker_lock.speakers[] is required.")
+    speakers = {}
+    for item in raw_speakers:
+        if not isinstance(item, dict):
+            raise ValueError("Storyboard contract error: every speaker must be an object.")
+        speaker_id = str(item.get("id", "")).strip()
+        name = str(item.get("name", "")).strip()
+        voice = str(item.get("voice", "")).strip().lower()
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", speaker_id):
+            raise ValueError("Storyboard contract error: speaker id must be a stable lowercase identifier.")
+        if not name or voice not in {"narrator", "male", "female"}:
+            raise ValueError(f"Storyboard contract error: invalid name/voice for speaker '{speaker_id}'.")
+        if speaker_id in speakers:
+            raise ValueError(f"Storyboard contract error: duplicate speaker id '{speaker_id}'.")
+        speakers[speaker_id] = {"speaker_id": speaker_id, "speaker": name, "voice": voice}
+    if "narrator" not in speakers or speakers["narrator"]["voice"] != "narrator":
+        raise ValueError("Storyboard contract error: narrator speaker id with voice=narrator is required.")
     decoded = []
-    for x in items:
-        if not isinstance(x, dict) or not str(x.get("prompt", "")).strip():
+    for index, scene in enumerate(items):
+        if not isinstance(scene, dict) or not str(scene.get("prompt", "")).strip():
             continue
+        narration = str(scene.get("narration", "")).strip()[:400]
+        if narration and not _is_hindi_speech(narration):
+            raise ValueError(f"Storyboard Hindi-only check failed at scene {index + 1} narrator.")
         dialogue = []
-        raw_dialogue = x.get("dialogue", [])
-        if isinstance(raw_dialogue, list):
-            for line in raw_dialogue[:3]:
-                if isinstance(line, dict):
-                    speaker = str(line.get("speaker", "Character")).strip()[:48]
-                    spoken = str(line.get("text", "")).strip()[:220]
-                    voice = str(line.get("voice", "")).strip().lower()[:12]
-                    if spoken:
-                        dialogue.append({"speaker": speaker or "Character", "text": spoken,
-                                         "voice": voice if voice in {"male", "female"} else ""})
-        decoded.append({"prompt": str(x.get("prompt", "")).strip()[:1200],
-                        "narration": str(x.get("narration", "")).strip()[:500],
-                        "action": str(x.get("action", "")).strip()[:240],
-                        "dialogue": dialogue})
+        raw_dialogue = scene.get("dialogue", [])
+        if not isinstance(raw_dialogue, list):
+            raise ValueError(f"Storyboard contract error at scene {index + 1}: dialogue must be an array.")
+        for line in raw_dialogue[:3]:
+            if not isinstance(line, dict):
+                raise ValueError(f"Storyboard contract error at scene {index + 1}: dialogue line must be an object.")
+            speaker_id = str(line.get("speaker_id", "")).strip()
+            spoken = str(line.get("text", "")).strip()[:220]
+            if speaker_id not in speakers or speaker_id == "narrator":
+                raise ValueError(f"Storyboard speaker-lock error at scene {index + 1}: unknown character speaker_id '{speaker_id}'.")
+            if not spoken or not _is_hindi_speech(spoken):
+                raise ValueError(f"Storyboard Hindi-only check failed at scene {index + 1}, speaker '{speaker_id}'.")
+            locked = speakers[speaker_id]
+            dialogue.append({"speaker_id": speaker_id, "speaker": locked["speaker"],
+                             "text": spoken, "voice": locked["voice"]})
+        decoded.append({"prompt": str(scene.get("prompt", "")).strip()[:1200],
+                        "narration": narration, "action": str(scene.get("action", "")).strip()[:240],
+                        "dialogue": dialogue, "speaker_lock": speakers})
     return decoded
 
 
