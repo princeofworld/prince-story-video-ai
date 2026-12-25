@@ -25,7 +25,7 @@ A free native Gradio Space that turns a story into a narrated, subtitled video o
 
 ## Optional open-source AI video generation (GPU)
 
-The default deployment remains CPU Basic and uses the lightweight local renderer. To enable actual diffusion-based text-to-video generation, use a CUDA-enabled GPU runtime and install `requirements-gpu.txt` in that GPU environment. Set these environment variables:
+The default deployment remains CPU Basic and uses the lightweight local renderer. To enable actual diffusion-based text-to-video generation, use a CUDA-enabled GPU runtime, first install the PyTorch build matching that runtime's CUDA version (from the official PyTorch selector), then install `requirements-gpu.txt` in that GPU environment. Set these environment variables:
 
 - `VIDEO_ENGINE=cogvideox`
 - `COGVIDEOX_MODEL=THUDM/CogVideoX-2b` (default)
