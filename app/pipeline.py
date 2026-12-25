@@ -607,7 +607,29 @@ def generate_video(job_id,story,style,ratio,duration,update):
             else: cmd+=["-an"]
             cmd+=["-movflags","+faststart",str(output)]
             run(cmd)
-        update(status="done",stage="Done",progress=100,message="Your video is ready.",
-               video_url=f"/videos/{job_id}/final.mp4",duration=duration,narration=bool(audio))
+        quality_result = None
+        quality_url = os.getenv("QUALITY_CHECKER_URL", "").strip()
+        quality_key = os.getenv("QUALITY_CHECKER_KEY", "").strip()
+        if quality_url and quality_key:
+            try:
+                update(stage="AI quality check",progress=97,message="Checking how well the final video matches your story…")
+                from app.quality_backend import evaluate_video
+                quality_result = evaluate_video(output, story, quality_url, quality_key)
+                (final_dir / "quality.json").write_text(
+                    json.dumps(quality_result, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            except Exception as quality_error:
+                quality_result = {"status": "unavailable", "message": str(quality_error)[:240]}
+                (final_dir / "quality.json").write_text(
+                    json.dumps(quality_result, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+        done_message = "Your video is ready."
+        if quality_result and quality_result.get("status") == "ok":
+            done_message += f" AI story-match score: {quality_result['score_percent']:.1f}/100."
+        elif quality_result:
+            done_message += " AI quality check was unavailable; the video is ready."
+        update(status="done",stage="Done",progress=100,message=done_message,
+               video_url=f"/videos/{job_id}/final.mp4",duration=duration,narration=bool(audio),
+               quality_score=quality_result.get("score_percent") if quality_result and quality_result.get("status") == "ok" else None)
     except Exception as exc:
         update(status="error",stage="Error",message=str(exc)[:500])
