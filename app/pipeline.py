@@ -548,11 +548,25 @@ def generate_video(job_id,story,style,ratio,duration,update):
                        message=f"Rendering {'3D scene image and camera motion' if style=='3D' else 'animated scene'} {i+1}/{count}…",
                        scene_status={"index":i+1,"status":"generating"})
                 raw=folder/f"raw-{i+1:02d}.mp4"; normalized=folder/f"scene-{i+1:02d}.mp4"
-                if style=="3D":
-                    # 3D mode always uses locally projected polygon meshes, independent of provider keys.
-                    make_local_clip(scene,raw,seconds,width,height,i+1,force_local_mesh=True)
-                else:
-                    make_local_clip(scene,raw,seconds,width,height,i+1)
+                engine = os.getenv("VIDEO_ENGINE", "local").strip().lower()
+                generated_by_ai = False
+                if engine in {"cogvideox", "cogvideo-x"}:
+                    try:
+                        from app.video_backend import generate_scene_video
+                        generated_by_ai = generate_scene_video(
+                            scene, raw, seconds, width, height, i + 1
+                        )
+                    except Exception as model_error:
+                        if os.getenv("COGVIDEOX_FALLBACK", "1").strip().lower() not in {"1", "true", "yes"}:
+                            raise
+                        update(message=f"AI video engine unavailable; using local fallback ({str(model_error)[:180]})")
+                if not generated_by_ai:
+                    # Free CPU fallback; this is a rendered 3D scene with camera motion,
+                    # not a diffusion-generated video.
+                    make_local_clip(
+                        scene, raw, seconds, width, height, i + 1,
+                        force_local_mesh=(style == "3D")
+                    )
                 run(["ffmpeg","-y","-i",str(raw),"-t",str(seconds),"-vf",
                      f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p",
                      "-an","-c:v","libx264","-preset","ultrafast","-crf","24",str(normalized)])
