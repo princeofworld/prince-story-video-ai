@@ -568,8 +568,9 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                                    placeholder="A young explorer discovers a hidden city beneath the desert…", elem_id="story-prompt")
                 style = gr.Dropdown(["Cinematic", "Realistic", "Anime", "3D"], value="Cinematic", label="Visual style")
                 ratio = gr.Radio(["Both (16:9 + 9:16)", "9:16", "16:9"], value="Both (16:9 + 9:16)", label="Aspect ratio")
-                go = gr.Button("✦ Generate my 50-second Hindi story video", variant="primary", elem_id="primary-generate")
+                go = gr.Button("✦ Generate my Hindi story video (maximum 40 seconds)", variant="primary", elem_id="primary-generate")
                 status = gr.Markdown("Your authenticated workspace is ready. Enter a story to begin.")
+                engine_mode = gr.Markdown(video_engine_status())
                 live = gr.Markdown("**Elapsed:** 00:00  ·  **Active users:** 0  ·  **Active rendering jobs:** 0/1  \n\n**Max time target:** 05:00")
             with gr.Column():
                 video = gr.Video(label="Your finished MP4 preview", format="mp4", elem_id="output-video")
@@ -592,7 +593,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     )
     logout_button.click(do_logout, [auth_token],
         [auth_token, auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status, workspace_panel])
-    go.click(create_video, [story, style, ratio, auth_token], [status, video, vertical_video, live],
+    go.click(create_video, [story, style, ratio, auth_token], [status, video, vertical_video, engine_mode, live],
              concurrency_limit=MAX_ACTIVE).then(refresh_wallet, [auth_token], [wallet_info])
     admin_unlock_button.click(admin_unlock, [admin_passkey, auth_token],
                               [admin_status, admin_panel, admin_wallet_view], queue=False)
