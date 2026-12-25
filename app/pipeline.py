@@ -217,8 +217,7 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
     vertices = []
     faces = []
 
-    def mesh(points, polygons, color, material="matte"):
-        base = len(vertices)
+    def mesh(points, polygons, color, material="matte"):        base = len(vertices)
         vertices.extend(points)
         for poly in polygons:
             for j in range(1, len(poly)-1):
@@ -437,8 +436,7 @@ def make_3d_scene_image(scene, path: Path, width: int, height: int, index: int, 
         intensity=max(.22,min(1.0,.38+.68*abs(dot(normal,light))))
         shade=1.12 if material=="matte" else 1.0
         rgb=tuple(max(0,min(255,int(ch*intensity*shade))) for ch in color)
-        rendered.append((depth,[(p[0],p[1]) for p in pts],rgb))
-    for _,points,color in sorted(rendered,key=lambda item:item[0],reverse=True):
+        rendered.append((depth,[(p[0],p[1]) for p in pts],rgb))    for _,points,color in sorted(rendered,key=lambda item:item[0],reverse=True):
         draw.polygon(points,fill=color)
 
     # Atmospheric bloom and a subtle vignette retain the cinematic look.
@@ -476,12 +474,12 @@ def provider_clip(scene, path: Path, seconds: float, ratio: str, style: str):
         return False
     mode=os.getenv("VIDEO_API_MODE","text-to-video").strip().lower()
     if mode not in {"text-to-video","image-to-video"}: mode="text-to-video"
-    payload={"prompt":scene["prompt"],"duration":seconds,"aspect_ratio":ratio,"style":style,"mode":mode}
+    payload={"prompt":scene["prompt"],"action":scene.get("action",""),"narration":scene.get("narration",""),"duration":seconds,"aspect_ratio":ratio,"style":style,"mode":mode}
     req=Request(endpoint,data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},method="POST")
-    with urlopen(req,timeout=240) as response: data=json.loads(response.read().decode())
+    with urlopen(req,timeout=int(os.getenv("VIDEO_API_TIMEOUT","1800"))) as response: data=json.loads(response.read().decode())
     url=data.get("video_url") or data.get("url")
     if url:
-        with urlopen(url,timeout=240) as response: path.write_bytes(response.read())
+        with urlopen(url,timeout=int(os.getenv("VIDEO_API_TIMEOUT","1800"))) as response: path.write_bytes(response.read())
     elif data.get("video_base64"): path.write_bytes(base64.b64decode(data["video_base64"]))
     else: raise RuntimeError("Video provider response did not include video data.")
     return path.exists() and path.stat().st_size>0
@@ -545,7 +543,7 @@ def generate_video(job_id,story,style,ratio,duration,update):
             folder=Path(temp_name); clips=[]
             for i,scene in enumerate(scenes):
                 engine = os.getenv("VIDEO_ENGINE", "local").strip().lower()
-                ai_video_selected = engine in {"cogvideox", "cogvideo-x"}
+                ai_video_selected = engine in {"cogvideox", "cogvideo-x", "remote", "colab", "remote-cogvideo"}
                 update(stage=f"Generating Scene {i+1}",current_scene=i+1,progress=8+int(67*i/count),
                        message=f"{'Generating AI video' if ai_video_selected else ('Rendering 3D scene and camera motion' if style=='3D' else 'Rendering scene')} {i+1}/{count}…",
                        scene_status={"index":i+1,"status":"generating"})
@@ -561,6 +559,13 @@ def generate_video(job_id,story,style,ratio,duration,update):
                         if os.getenv("COGVIDEOX_FALLBACK", "0").strip().lower() not in {"1", "true", "yes"}:
                             raise
                         update(message=f"AI video engine unavailable; using local fallback ({str(model_error)[:180]})")
+                elif engine in {"remote", "colab", "remote-cogvideo"}:
+                    generated_by_ai = provider_clip(scene, raw, seconds, ratio, style)
+                    if not generated_by_ai:
+                        raise RuntimeError(
+                            "Remote GPU video generation returned no video. Check VIDEO_API_URL, "
+                            "VIDEO_API_KEY, and that your Colab GPU session is still running."
+                        )
                 if not generated_by_ai:
                     # Free CPU fallback; this is a rendered 3D scene with camera motion,
                     # not a diffusion-generated video.
