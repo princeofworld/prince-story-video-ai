@@ -79,7 +79,7 @@ def _synthesize_piper(text: str, target: Path) -> str:
     voice = PiperVoice.load(str(model))
     with wave.open(str(target), "wb") as wav_file:
         voice.synthesize_wav(text, wav_file)
-    return "Piper TTS"
+    return f"Piper TTS ({voice_name})"
 
 
 def _trim_silence(source: Path, target: Path) -> str:
@@ -283,7 +283,7 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
             # Sidecar SRT is retained for players that support soft subtitles.
             pass
         (final_dir / "pipeline-manifest.json").write_text(json.dumps({
-            "renderer": "Hyperframes + GSAP", "voiceover": voice_engine, "voice_license_notice": "hi_IN-rohan-medium uses the IIT Madras IndicTTS license; retain its copyright notice and review redistribution restrictions.", "silence_trim": trim_engine,
+            "renderer": "Hyperframes + GSAP", "voiceover": voice_engine, "voice_model": os.getenv("PIPER_VOICE", "hi_IN-rohan-medium"), "voice_model_card": str(PIPER_DIR / "MODEL_CARD") if (PIPER_DIR / "MODEL_CARD").is_file() else None, "voice_license_notice": "Review the downloaded MODEL_CARD; the default hi_IN-rohan-medium voice uses the IIT Madras IndicTTS license and has redistribution conditions.", "silence_trim": trim_engine,
             "transcription": whisper_engine, "preset": preset_name, "captions": str(srt),
             "word_timestamps": str(words_json), "duration_seconds": duration,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
