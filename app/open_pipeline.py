@@ -81,7 +81,7 @@ def _trim_silence(source: Path, target: Path) -> str:
     return "Auto-Editor unavailable; original narration retained"
 
 
-def _transcribe(audio: Path, work: Path) -> tuple[Path, Path, str]:
+def _transcribe(audio: Path, work: Path, fallback_text: str = "") -> tuple[Path, Path, str]:
     srt = work / "captions.srt"
     words_json = work / "words.json"
     try:
@@ -121,7 +121,7 @@ def _transcribe(audio: Path, work: Path) -> tuple[Path, Path, str]:
             duration = max(1.0, float(probe.stdout.strip()))
         except Exception:
             pass
-        fallback = " ".join(audio.stem.split())
+        fallback = (fallback_text or "Narration").strip()[:500]
         srt.write_text(f"1\n00:00:00,000 --> 00:00:{int(duration):02d},000\n{fallback}\n", encoding="utf-8")
         words_json.write_text("[]", encoding="utf-8")
         return srt, words_json, f"Whisper unavailable; basic caption fallback used ({str(exc)[:160]})"
@@ -189,7 +189,7 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
         trim_engine = _trim_silence(voice, clean)
 
         notify(stage="Captions", progress=28, message="Transcribing narration and building SRT + word timestamps…")
-        srt, words_json, whisper_engine = _transcribe(clean, work)
+        srt, words_json, whisper_engine = _transcribe(clean, work, narration)
 
         notify(stage="Hyperframes", progress=42, message="Rendering animated scene MP4s with HTML/CSS + GSAP…")
         gsap = _gsap_source()
@@ -221,12 +221,23 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
         burn = os.getenv("CAPTIONS_MODE", "burn").lower() != "soft"
         output = final_dir / "final.mp4"
         cmd = ["ffmpeg", "-y", "-i", str(silent), "-i", str(clean)]
-        if bgm and Path(bgm).is_file():
+        has_bgm = bool(bgm and Path(bgm).is_file())
+        subtitle_index = 3 if has_bgm else 2
+        if has_bgm:
             cmd += ["-stream_loop", "-1", "-i", bgm]
-        vf = f"subtitles='{str(srt.resolve()).replace(chr(92), chr(92)*2).replace(':', chr(92)+':')}'" if burn else "null"
-        cmd += ["-vf", vf, "-t", str(duration), "-map", "0:v:0", "-map", "1:a:0"]
-        if bgm and Path(bgm).is_file():
-            cmd += ["-filter_complex", "[1:a]volume=1.0[voice];[2:a]volume=0.12[bgm];[voice][bgm]amix=inputs=2:duration=first[aout]", "-map", "[aout]"]
+        if not burn:
+            cmd += ["-i", str(srt)]
+        cmd += ["-t", str(duration), "-map", "0:v:0"]
+        if has_bgm:
+            cmd += ["-filter_complex", "[1:a]volume=1.0[voice];[2:a]volume=0.12[bgm];[voice][bgm]amix=inputs=2:duration=first[aout]",
+                    "-map", "[aout]"]
+        else:
+            cmd += ["-map", "1:a:0"]
+        if burn:
+            escaped = str(srt.resolve()).replace("\\\\", "\\\\\\\\").replace(":", "\\\\:")
+            cmd += ["-vf", f"subtitles='{escaped}'"]
+        else:
+            cmd += ["-map", f"{subtitle_index}:0", "-c:s", "mov_text"]
         cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output)]
         _run(cmd, timeout=900)
