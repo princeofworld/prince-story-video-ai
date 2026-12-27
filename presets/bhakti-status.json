@@ -1,0 +1,14 @@
+{
+  "name": "Bhakti Status",
+  "description": "Devotional vertical status layout with warm gold accents and gentle motion.",
+  "layout": "devotional-vertical",
+  "motion": "slow-zoom",
+  "caption": {
+    "font": "DejaVu Sans",
+    "size": 42,
+    "position": "lower-third",
+    "background": "gold-dark",
+    "outline": true
+  },
+  "duration_seconds": 40
+}
