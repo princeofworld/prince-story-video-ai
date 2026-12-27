@@ -129,7 +129,7 @@ def _synthesize_story_audio(scenes: list[dict], story: str, work: Path) -> str:
             if dialogue_audio and dialogue_audio.is_file() and dialogue_audio.stat().st_size:
                 chunks.append(dialogue_audio)
 
-    if not any(p.name.startswith("piper-scene-") for p in chunks):
+    if not chunks:
         fallback = work / "piper-story-fallback.wav"
         with wave.open(str(fallback), "wb") as wav_file:
             piper_voice.synthesize_wav(story[:12000], wav_file)
@@ -154,10 +154,14 @@ def _trim_silence(source: Path, target: Path) -> str:
     auto_editor = _which("auto-editor")
     if auto_editor:
         # Keep the command deterministic and conservative: remove only long low-energy gaps.
-        _run([auto_editor, str(source), "--edit", "audio:threshold=4%", "--margin", "0.12sec",
-              "--export", "audio", "--output", str(target)], timeout=600)
-        if target.is_file() and target.stat().st_size > 1000:
-            return "Auto-Editor"
+        try:
+            _run([auto_editor, str(source), "--edit", "audio:threshold=4%", "--margin", "0.12sec",
+                  "--export", "audio", "--output", str(target)], timeout=600)
+            if target.is_file() and target.stat().st_size > 1000:
+                return "Auto-Editor"
+        except RuntimeError as exc:
+            shutil.copy2(source, target)
+            return f"Auto-Editor failed; original narration retained ({str(exc)[:180]})"
     shutil.copy2(source, target)
     return "Auto-Editor unavailable; original narration retained"
 
