@@ -1,0 +1,14 @@
+{
+  "name": "Story Mode",
+  "description": "Cinematic narrative layout with soft scene transitions and readable captions.",
+  "layout": "cinematic-wide",
+  "motion": "cinematic",
+  "caption": {
+    "font": "DejaVu Sans",
+    "size": 38,
+    "position": "lower-third",
+    "background": "dark-translucent",
+    "outline": true
+  },
+  "duration_seconds": 40
+}
