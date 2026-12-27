@@ -1,0 +1,262 @@
+"""Optional open-source voice, caption and Hyperframes renderer pipeline.
+
+The existing provider/CPU renderer remains available. Set VIDEO_PIPELINE=opensource
+(or choose a preset in the UI) to use this pipeline. Models are lazy-downloaded
+into persistent storage and all heavy inference is CPU/int8 with conservative threads.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import wave
+from pathlib import Path
+from typing import Callable
+
+from app.pipeline import WORK, run
+
+PRESETS_DIR = Path(__file__).resolve().parent.parent / "presets"
+MODEL_ROOT = Path(os.getenv("PRINCE_MODEL_DIR", "/data/models" if Path("/data").exists() else str(WORK / "models")))
+PIPER_DIR = MODEL_ROOT / "piper"
+WHISPER_DIR = MODEL_ROOT / "whisper"
+
+
+def _which(name: str) -> str | None:
+    return shutil.which(name)
+
+
+def _run(cmd: list[str], *, timeout: int = 900) -> None:
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       text=True, timeout=timeout)
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"Required tool '{cmd[0]}' is not installed. Rebuild the Docker image.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{cmd[0]} timed out after {timeout}s; try a shorter story or smaller model.") from exc
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc))[-1200:]
+        raise RuntimeError(f"{cmd[0]} failed: {detail}") from exc
+
+
+def load_preset(name: str) -> dict:
+    safe = re.sub(r"[^a-z0-9_-]", "", str(name or "story-mode").lower())
+    path = PRESETS_DIR / f"{safe}.json"
+    if not path.is_file():
+        path = PRESETS_DIR / "story-mode.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _synthesize_piper(text: str, target: Path) -> str:
+    voice_name = os.getenv("PIPER_VOICE", "hi_IN-pratham-medium")
+    PIPER_DIR.mkdir(parents=True, exist_ok=True)
+    model = PIPER_DIR / f"{voice_name}.onnx"
+    config = PIPER_DIR / f"{voice_name}.onnx.json"
+    if not model.exists() or not config.exists():
+        if not _which("python"):
+            raise RuntimeError("Python is unavailable; cannot download the Piper voice model.")
+        _run(["python", "-m", "piper_tts.download_voices", "--data-dir", str(PIPER_DIR), voice_name], timeout=600)
+    if not model.exists():
+        raise RuntimeError(f"Piper voice '{voice_name}' was not downloaded. Set PIPER_VOICE to a supported voice.")
+    try:
+        from piper_tts import PiperVoice
+    except Exception as exc:
+        raise RuntimeError("Piper is not installed. Check the pinned piper-tts dependency.") from exc
+    voice = PiperVoice.load(str(model))
+    with wave.open(str(target), "wb") as wav_file:
+        voice.synthesize_wav(text, wav_file)
+    return "Piper TTS"
+
+
+def _trim_silence(source: Path, target: Path) -> str:
+    auto_editor = _which("auto-editor")
+    if auto_editor:
+        # Keep the command deterministic and conservative: remove only long low-energy gaps.
+        _run([auto_editor, str(source), "--edit", "audio:threshold=4%", "--margin", "0.12sec",
+              "--export", "audio", "--output", str(target)], timeout=600)
+        if target.is_file() and target.stat().st_size > 1000:
+            return "Auto-Editor"
+    shutil.copy2(source, target)
+    return "Auto-Editor unavailable; original narration retained"
+
+
+def _transcribe(audio: Path, work: Path) -> tuple[Path, Path, str]:
+    srt = work / "captions.srt"
+    words_json = work / "words.json"
+    try:
+        from faster_whisper import WhisperModel
+        model_name = os.getenv("WHISPER_MODEL", "tiny")
+        WHISPER_DIR.mkdir(parents=True, exist_ok=True)
+        model = WhisperModel(model_name, device="cpu", compute_type="int8",
+                             cpu_threads=max(1, min(2, int(os.getenv("WHISPER_CPU_THREADS", "2")))),
+                             download_root=str(WHISPER_DIR))
+        segments, _info = model.transcribe(str(audio), beam_size=1, word_timestamps=True,
+                                           vad_filter=True, vad_parameters={"min_silence_duration_ms": 350})
+        srt_rows, word_rows = [], []
+        for index, segment in enumerate(segments, 1):
+            text = (segment.text or "").strip()
+            if not text:
+                continue
+            def stamp(value: float) -> str:
+                ms = max(0, int(value * 1000))
+                h, rem = divmod(ms, 3_600_000)
+                m, rem = divmod(rem, 60_000)
+                sec, milli = divmod(rem, 1000)
+                return f"{h:02d}:{m:02d}:{sec:02d},{milli:03d}"
+            srt_rows.append(f"{len(srt_rows)+1}\n{stamp(segment.start)} --> {stamp(segment.end)}\n{text}\n")
+            for word in (segment.words or []):
+                word_rows.append({"word": word.word, "start": round(word.start, 3),
+                                  "end": round(word.end, 3), "probability": word.probability})
+        srt.write_text("\n".join(srt_rows), encoding="utf-8")
+        words_json.write_text(json.dumps(word_rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        return srt, words_json, f"faster-whisper:{model_name}/int8"
+    except Exception as exc:
+        # Captions remain available even if model download/inference is unavailable.
+        duration = 40.0
+        try:
+            probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                    "-of", "default=noprint_wrappers=1:nokey=1", str(audio)],
+                                   check=True, capture_output=True, text=True, timeout=20)
+            duration = max(1.0, float(probe.stdout.strip()))
+        except Exception:
+            pass
+        fallback = " ".join(audio.stem.split())
+        srt.write_text(f"1\n00:00:00,000 --> 00:00:{int(duration):02d},000\n{fallback}\n", encoding="utf-8")
+        words_json.write_text("[]", encoding="utf-8")
+        return srt, words_json, f"Whisper unavailable; basic caption fallback used ({str(exc)[:160]})"
+
+
+def _gsap_source() -> str:
+    candidates = [
+        Path(__file__).resolve().parent.parent / "node_modules/gsap/dist/gsap.min.js",
+        Path("/app/node_modules/gsap/dist/gsap.min.js"),
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
+    raise RuntimeError("GSAP bundle missing. Run npm ci and rebuild the Docker image.")
+
+
+def _scene_html(scene: dict, index: int, seconds: float, preset: dict, gsap: str, folder: Path) -> Path:
+    scene_id = f"prince-scene-{index:02d}"
+    title = str(scene.get("title") or f"Scene {index}").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    narration = str(scene.get("narration") or scene.get("action") or scene.get("prompt") or "")
+    caption = narration[:180].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    motion = preset.get("motion", "cinematic")
+    html_doc = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+*{{box-sizing:border-box}} html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#070d1c;color:#fff;font-family:Arial,sans-serif}}
+#frame{{position:relative;width:100vw;height:100vh;overflow:hidden;background:radial-gradient(circle at 72% 22%,#355b86,#14243c 48%,#070d1c)}}
+#orb{{position:absolute;width:54vw;height:54vw;max-height:75vh;max-width:75vh;border-radius:50%;right:-8%;top:4%;background:radial-gradient(circle at 32% 28%,#e7c58d,#9b6d55 42%,#253c60 72%);filter:drop-shadow(0 24px 40px #0008)}}
+#panel{{position:absolute;left:7%;right:7%;bottom:11%;padding:4.5% 5%;border:1px solid #ffffff40;border-radius:26px;background:linear-gradient(120deg,#071326dd,#142e4cbb);backdrop-filter:blur(8px)}}
+#title{{font-size:clamp(28px,5vw,76px);font-weight:800;line-height:1.05;margin-bottom:18px;text-shadow:0 4px 24px #0009}}
+#caption{{font-size:clamp(18px,2.4vw,38px);line-height:1.28;color:#f5e8d0}}
+#brand{{position:absolute;top:4%;left:5%;font-size:clamp(14px,1.5vw,24px);letter-spacing:.16em;color:#d8eaff;font-weight:700}}
+</style></head><body><div id="frame" data-composition-id="{scene_id}" data-duration="{seconds:.3f}">
+<div id="orb"></div><div id="brand">PRINCE · @princeurfsmart</div>
+<div id="panel"><div id="title">{title}</div><div id="caption">{caption}</div></div></div>
+<script>{gsap}</script><script>
+window.__timelines = window.__timelines || {{}};
+const tl = gsap.timeline({{paused:true}});
+tl.fromTo("#orb", {{scale:0.72,rotation:-10,x:90,opacity:0.35}}, {{scale:1.08,rotation:8,x:-25,opacity:1,duration:{seconds:.3f},ease:"power2.inOut"}}, 0);
+tl.fromTo("#panel", {{y:110,opacity:0}}, {{y:0,opacity:1,duration:0.8,ease:"power3.out"}}, 0.25);
+tl.fromTo("#title", {{y:30,opacity:0}}, {{y:0,opacity:1,duration:0.65,ease:"power2.out"}}, 0.5);
+tl.fromTo("#caption", {{y:20,opacity:0}}, {{y:0,opacity:1,duration:0.55,ease:"power2.out"}}, 0.9);
+window.__timelines["{scene_id}"] = tl;
+</script></body></html>"""
+    path = folder / f"scene-{index:02d}.html"
+    path.write_text(html_doc, encoding="utf-8")
+    return path
+
+
+def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str,
+                         duration: float, update: Callable[..., None] | None = None,
+                         preset_name: str = "story-mode") -> dict:
+    """Build Piper voice -> Auto-Editor -> Whisper -> Hyperframes -> FFmpeg outputs."""
+    final_dir = WORK / job_id
+    final_dir.mkdir(parents=True, exist_ok=True)
+    preset = load_preset(preset_name)
+    work = final_dir / "opensource-work"
+    work.mkdir(parents=True, exist_ok=True)
+    notify = update or (lambda **_: None)
+    try:
+        notify(stage="Voiceover", progress=12, message="Generating offline Piper narration…")
+        narration = " ".join(str(s.get("narration") or s.get("action") or "") for s in scenes).strip() or story
+        voice = work / "voice.wav"
+        voice_engine = _synthesize_piper(narration[:12000], voice)
+        clean = work / "voice_clean.wav"
+        trim_engine = _trim_silence(voice, clean)
+
+        notify(stage="Captions", progress=28, message="Transcribing narration and building SRT + word timestamps…")
+        srt, words_json, whisper_engine = _transcribe(clean, work)
+
+        notify(stage="Hyperframes", progress=42, message="Rendering animated scene MP4s with HTML/CSS + GSAP…")
+        gsap = _gsap_source()
+        cli = _which("hyperframes") or str(Path(__file__).resolve().parent.parent / "node_modules/.bin/hyperframes")
+        if not Path(cli).exists() and not _which("hyperframes"):
+            raise RuntimeError("Hyperframes CLI missing. Install package.json dependencies and rebuild.")
+        scene_clips = []
+        count = max(1, len(scenes))
+        for index, scene in enumerate(scenes, 1):
+            seconds = duration / count
+            html_path = _scene_html(scene, index, seconds, preset, gsap, work)
+            clip = work / f"animated-scene-{index:02d}.mp4"
+            _run([cli, "render", "-c", str(html_path), "-o", str(clip)], timeout=900)
+            if not clip.is_file() or clip.stat().st_size < 1000:
+                raise RuntimeError(f"Hyperframes did not produce scene {index} MP4.")
+            scene_clips.append(clip)
+            notify(stage=f"Hyperframes scene {index}/{count}", progress=42 + int(34*index/count),
+                   message=f"Rendered animated scene {index} of {count}.")
+
+        concat = work / "concat.txt"
+        concat.write_text("".join(f"file '{p.as_posix()}'\n" for p in scene_clips), encoding="utf-8")
+        silent = work / "scenes-joined.mp4"
+        _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
+              "-t", str(duration), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+              "-pix_fmt", "yuv420p", str(silent)], timeout=900)
+
+        notify(stage="Final assembly", progress=82, message="Muxing voice, optional BGM and captions…")
+        bgm = os.getenv("PRINCE_BGM_PATH", "").strip()
+        burn = os.getenv("CAPTIONS_MODE", "burn").lower() != "soft"
+        output = final_dir / "final.mp4"
+        cmd = ["ffmpeg", "-y", "-i", str(silent), "-i", str(clean)]
+        if bgm and Path(bgm).is_file():
+            cmd += ["-stream_loop", "-1", "-i", bgm]
+        vf = f"subtitles='{str(srt.resolve()).replace(chr(92), chr(92)*2).replace(':', chr(92)+':')}'" if burn else "null"
+        cmd += ["-vf", vf, "-t", str(duration), "-map", "0:v:0", "-map", "1:a:0"]
+        if bgm and Path(bgm).is_file():
+            cmd += ["-filter_complex", "[1:a]volume=1.0[voice];[2:a]volume=0.12[bgm];[voice][bgm]amix=inputs=2:duration=first[aout]", "-map", "[aout]"]
+        cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output)]
+        _run(cmd, timeout=900)
+
+        both = str(ratio).lower().startswith("both")
+        if both or ratio == "9:16":
+            vertical = final_dir / "final-9x16.mp4"
+            _run(["ffmpeg", "-y", "-i", str(output), "-vf",
+                  "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24,format=yuv420p",
+                  "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac",
+                  "-b:a", "128k", "-movflags", "+faststart", str(vertical)], timeout=600)
+        if ratio == "9:16":
+            portrait = final_dir / "portrait-master.mp4"
+            _run(["ffmpeg", "-y", "-i", str(output), "-vf",
+                  "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
+                  "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "copy", str(portrait)], timeout=600)
+            shutil.copy2(portrait, output)
+        if not burn:
+            # Sidecar SRT is retained for players that support soft subtitles.
+            pass
+        (final_dir / "pipeline-manifest.json").write_text(json.dumps({
+            "renderer": "Hyperframes + GSAP", "voiceover": voice_engine, "silence_trim": trim_engine,
+            "transcription": whisper_engine, "preset": preset_name, "captions": str(srt),
+            "word_timestamps": str(words_json), "duration_seconds": duration,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        notify(stage="Done", progress=100, message="Open-source pipeline complete: voice.wav, voice_clean.wav, captions.srt, words.json and MP4 exports.")
+        return {"status": "completed", "outputs": {
+            "16:9": {"path": str(output), "status": "ready"},
+            "9:16": {"path": str(final_dir / "final-9x16.mp4") if (final_dir / "final-9x16.mp4").exists() else None,
+                     "status": "ready" if (final_dir / "final-9x16.mp4").exists() else "not_requested"}},
+            "engine_mode": f"🟢 Open-source CPU pipeline · {voice_engine} · {trim_engine} · {whisper_engine} · Hyperframes"}
+    except Exception:
+        raise
