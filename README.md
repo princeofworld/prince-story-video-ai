@@ -150,7 +150,7 @@ The new preset-driven pipeline is selected in the generator by default. It is ad
 
 ### Stages
 
-1. **Voiceover:** Piper TTS (piper-tts==1.9.2, OHF-Voice/piper1-gpl) writes voice.wav. The default voice is hi_IN-rohan-medium; the first generation downloads the model into PRINCE_MODEL_DIR (default /data/models). Override with PIPER_VOICE.
+1. **Voiceover:** Piper TTS (piper-tts==1.9.2, OHF-Voice/piper1-gpl) synthesizes narrator segments and the assembled track is voice.wav. Existing speaker-locked character dialogue remains supported through the app's existing free Edge-TTS path, with eSpeak fallback when the network voice is unavailable; dialogue is interleaved with Piper narration before silence trimming. The default Piper voice is hi_IN-rohan-medium; the first generation downloads the model into PRINCE_MODEL_DIR (default /data/models). Override with PIPER_VOICE.
 2. **Silence trimming:** Auto-Editor (auto-editor==31.13.0) attempts conservative audio silence removal and writes voice_clean.wav. If the executable or export is unavailable, the original WAV is retained and the pipeline reports that fallback in pipeline-manifest.json.
 3. **Captions:** faster-whisper (1.2.1) runs on CPU with int8 quantization and the tiny model by default. It writes captions.srt and word-level words.json. Models are downloaded on first use into PRINCE_MODEL_DIR. PyAV is pinned to 18.0.0 because of the upstream decoder compatibility note for faster-whisper 1.2.1.
 4. **Animation:** Hyperframes (0.10.75, Apache-2.0) + GSAP (3.14.2) renders each HTML/CSS/GSAP scene to an MP4. Hyperframes' pinned Chrome Headless Shell is provisioned on first use and cached in HYPERFRAMES_CACHE_DIR. No second animation renderer is used by the new path.
@@ -167,7 +167,7 @@ Preset JSON controls the composition layout, GSAP motion profile, and caption st
 
 ### Free CPU / memory settings
 
-The Docker image pins Node.js 22.19.0, Python 3.12 on Debian Trixie, Hyperframes, GSAP, Piper, Auto-Editor, faster-whisper and PyAV. It installs FFmpeg, fonts, espeak-ng and headless Chrome runtime libraries. Whisper defaults to tiny, CPU int8, two CPU threads; Hyperframes runs in low-memory mode and one job at a time. Piper and Whisper models and the Hyperframes browser are downloaded lazily on first use, not baked into the image.
+The Docker image pins Node.js 22.19.0, Python 3.12 on Debian Trixie, Hyperframes, GSAP, Piper, Auto-Editor, faster-whisper and PyAV. It installs FFmpeg, fonts, espeak-ng and headless Chrome runtime libraries. Whisper defaults to tiny, CPU int8, two CPU threads; Hyperframes runs in low-memory mode and one job at a time. Scene animation is rendered at a light 1280×720 working size, then FFmpeg exports the final 16:9 master at 1920×1080 and the 9:16 version at 1080×1920. Piper and Whisper models and the Hyperframes browser are downloaded lazily on first use, not baked into the image.
 
 Important variables:
 
