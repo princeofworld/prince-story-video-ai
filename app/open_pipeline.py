@@ -140,6 +140,15 @@ def _gsap_source() -> str:
 
 def _scene_html(scene: dict, index: int, seconds: float, preset: dict, gsap: str, folder: Path) -> Path:
     scene_id = f"prince-scene-{index:02d}"
+    layout = str(preset.get("layout", "cinematic-wide"))
+    caption_style = preset.get("caption", {}) if isinstance(preset.get("caption"), dict) else {}
+    caption_size = max(22, min(56, int(caption_style.get("size", 38))))
+    caption_background = {"dark-translucent": "#071326dd", "gold-dark": "#241b10e8", "high-contrast": "#000000e8"}.get(str(caption_style.get("background", "dark-translucent")), "#071326dd")
+    motion = str(preset.get("motion", "cinematic"))
+    motion_start = {"slow-zoom": "scale:0.88,rotation:-4,x:45", "punchy": "scale:0.52,rotation:-14,x:130", "cinematic": "scale:0.72,rotation:-10,x:90"}.get(motion, "scale:0.72,rotation:-10,x:90")
+    motion_end = {"slow-zoom": "scale:1.12,rotation:2,x:-20", "punchy": "scale:1.18,rotation:8,x:-40", "cinematic": "scale:1.08,rotation:8,x:-25"}.get(motion, "scale:1.08,rotation:8,x:-25")
+    ease = "back.out(1.4)" if motion == "punchy" else ("sine.inOut" if motion == "slow-zoom" else "power2.inOut")
+    width, height = (720, 1280) if "vertical" in layout else (1280, 720)
     title = str(scene.get("title") or f"Scene {index}").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     narration = str(scene.get("narration") or scene.get("action") or scene.get("prompt") or "")
     caption = narration[:180].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -149,17 +158,17 @@ def _scene_html(scene: dict, index: int, seconds: float, preset: dict, gsap: str
 *{{box-sizing:border-box}} html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#070d1c;color:#fff;font-family:Arial,sans-serif}}
 #frame{{position:relative;width:100vw;height:100vh;overflow:hidden;background:radial-gradient(circle at 72% 22%,#355b86,#14243c 48%,#070d1c)}}
 #orb{{position:absolute;width:54vw;height:54vw;max-height:75vh;max-width:75vh;border-radius:50%;right:-8%;top:4%;background:radial-gradient(circle at 32% 28%,#e7c58d,#9b6d55 42%,#253c60 72%);filter:drop-shadow(0 24px 40px #0008)}}
-#panel{{position:absolute;left:7%;right:7%;bottom:11%;padding:4.5% 5%;border:1px solid #ffffff40;border-radius:26px;background:linear-gradient(120deg,#071326dd,#142e4cbb);backdrop-filter:blur(8px)}}
+#panel{{position:absolute;left:7%;right:7%;bottom:11%;padding:4.5% 5%;border:1px solid #ffffff40;border-radius:26px;background:linear-gradient(120deg,{caption_background},#142e4cbb);backdrop-filter:blur(8px)}}
 #title{{font-size:clamp(28px,5vw,76px);font-weight:800;line-height:1.05;margin-bottom:18px;text-shadow:0 4px 24px #0009}}
-#caption{{font-size:clamp(18px,2.4vw,38px);line-height:1.28;color:#f5e8d0}}
+#caption{{font-size:clamp(18px,2.4vw,{caption_size}px);line-height:1.28;color:#f5e8d0}}
 #brand{{position:absolute;top:4%;left:5%;font-size:clamp(14px,1.5vw,24px);letter-spacing:.16em;color:#d8eaff;font-weight:700}}
-</style></head><body><div id="frame" data-composition-id="{scene_id}" data-duration="{seconds:.3f}">
+</style></head><body><div id="frame" data-composition-id="{scene_id}" data-duration="{seconds:.3f}" data-width="{width}" data-height="{height}" data-layout="{layout}">
 <div id="orb"></div><div id="brand">PRINCE · @princeurfsmart</div>
 <div id="panel"><div id="title">{title}</div><div id="caption">{caption}</div></div></div>
 <script>{gsap}</script><script>
 window.__timelines = window.__timelines || {{}};
 const tl = gsap.timeline({{paused:true}});
-tl.fromTo("#orb", {{scale:0.72,rotation:-10,x:90,opacity:0.35}}, {{scale:1.08,rotation:8,x:-25,opacity:1,duration:{seconds:.3f},ease:"power2.inOut"}}, 0);
+tl.fromTo("#orb", {{{motion_start},opacity:0.35}}, {{{motion_end},opacity:1,duration:{seconds:.3f},ease:"{ease}"}}, 0);
 tl.fromTo("#panel", {{y:110,opacity:0}}, {{y:0,opacity:1,duration:0.8,ease:"power3.out"}}, 0.25);
 tl.fromTo("#title", {{y:30,opacity:0}}, {{y:0,opacity:1,duration:0.65,ease:"power2.out"}}, 0.5);
 tl.fromTo("#caption", {{y:20,opacity:0}}, {{y:0,opacity:1,duration:0.55,ease:"power2.out"}}, 0.9);
@@ -196,13 +205,17 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
         cli = _which("hyperframes") or str(Path(__file__).resolve().parent.parent / "node_modules/.bin/hyperframes")
         if not Path(cli).exists() and not _which("hyperframes"):
             raise RuntimeError("Hyperframes CLI missing. Install package.json dependencies and rebuild.")
+        cache_dir = os.getenv("HYPERFRAMES_CACHE_DIR", "/data/.cache/hyperframes")
+        os.environ["HYPERFRAMES_CACHE_DIR"] = cache_dir
+        Path(cache_dir).mkdir(parents=True, exist_ok=True)
+        _run([cli, "browser", "ensure"], timeout=600)
         scene_clips = []
         count = max(1, len(scenes))
         for index, scene in enumerate(scenes, 1):
             seconds = duration / count
             html_path = _scene_html(scene, index, seconds, preset, gsap, work)
             clip = work / f"animated-scene-{index:02d}.mp4"
-            _run([cli, "render", "-c", str(html_path), "-o", str(clip)], timeout=900)
+            _run([cli, "render", "--composition", str(html_path), "--output", str(clip), "--workers", "1", "--quality", "draft"], timeout=900)
             if not clip.is_file() or clip.stat().st_size < 1000:
                 raise RuntimeError(f"Hyperframes did not produce scene {index} MP4.")
             scene_clips.append(clip)
@@ -249,12 +262,6 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
                   "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24,format=yuv420p",
                   "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac",
                   "-b:a", "128k", "-movflags", "+faststart", str(vertical)], timeout=600)
-        if ratio == "9:16":
-            portrait = final_dir / "portrait-master.mp4"
-            _run(["ffmpeg", "-y", "-i", str(output), "-vf",
-                  "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
-                  "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "copy", str(portrait)], timeout=600)
-            shutil.copy2(portrait, output)
         if not burn:
             # Sidecar SRT is retained for players that support soft subtitles.
             pass
