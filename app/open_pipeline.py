@@ -41,7 +41,7 @@ def _run(cmd: list[str], *, timeout: int = 900) -> None:
 
 
 def load_preset(name: str) -> dict:
-    safe = re.sub(r"[^a-z0-9_-]", "", str(name or "story-mode").lower())
+    safe = re.sub(r"[^a-z0-9_-]", "", str(name or "story-mode").lower().replace(" ", "-"))
     path = PRESETS_DIR / f"{safe}.json"
     if not path.is_file():
         path = PRESETS_DIR / "story-mode.json"
