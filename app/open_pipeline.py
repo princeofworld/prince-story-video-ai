@@ -27,10 +27,10 @@ def _which(name: str) -> str | None:
     return shutil.which(name)
 
 
-def _run(cmd: list[str], *, timeout: int = 900) -> None:
+def _run(cmd: list[str], *, timeout: int = 900, cwd: Path | None = None) -> None:
     try:
         subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       text=True, timeout=timeout)
+                       text=True, timeout=timeout, cwd=str(cwd) if cwd else None)
     except FileNotFoundError as exc:
         raise RuntimeError(f"Required tool '{cmd[0]}' is not installed. Rebuild the Docker image.") from exc
     except subprocess.TimeoutExpired as exc:
@@ -215,7 +215,7 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
             seconds = duration / count
             html_path = _scene_html(scene, index, seconds, preset, gsap, work)
             clip = work / f"animated-scene-{index:02d}.mp4"
-            _run([cli, "render", "--composition", str(html_path), "--output", str(clip), "--workers", "1", "--quality", "draft"], timeout=900)
+            _run([cli, "render", "--composition", html_path.name, "--output", str(clip.resolve()), "--workers", "1"], timeout=900, cwd=work)
             if not clip.is_file() or clip.stat().st_size < 1000:
                 raise RuntimeError(f"Hyperframes did not produce scene {index} MP4.")
             scene_clips.append(clip)
@@ -223,7 +223,7 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
                    message=f"Rendered animated scene {index} of {count}.")
 
         concat = work / "concat.txt"
-        concat.write_text("".join(f"file '{p.as_posix()}'\n" for p in scene_clips), encoding="utf-8")
+        concat.write_text("".join(f"file '{p.name}'\n" for p in scene_clips), encoding="utf-8")
         silent = work / "scenes-joined.mp4"
         _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
               "-t", str(duration), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
