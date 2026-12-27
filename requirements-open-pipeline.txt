@@ -1,4 +1,5 @@
-# Optional local open-source voice/caption pipeline (pinned; CPU-only)
+# Open-source CPU voice/caption pipeline. Keep AV <19 until faster-whisper's decoder compatibility is verified.
 piper-tts==1.9.2
 auto-editor==31.13.0
-faster-whisper==1.1.1
+faster-whisper==1.2.1
+av==18.0.0
