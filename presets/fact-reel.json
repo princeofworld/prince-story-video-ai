@@ -1,0 +1,14 @@
+{
+  "name": "Fact Reel",
+  "description": "Fast information reel with punchy title reveals and high-contrast captions.",
+  "layout": "fact-reel",
+  "motion": "punchy",
+  "caption": {
+    "font": "DejaVu Sans",
+    "size": 40,
+    "position": "center-lower",
+    "background": "high-contrast",
+    "outline": true
+  },
+  "duration_seconds": 40
+}
