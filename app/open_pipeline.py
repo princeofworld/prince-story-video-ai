@@ -229,6 +229,10 @@ def _scene_html(scene: dict, index: int, seconds: float, preset: dict, gsap: str
     caption_style = preset.get("caption", {}) if isinstance(preset.get("caption"), dict) else {}
     caption_size = max(22, min(56, int(caption_style.get("size", 38))))
     caption_background = {"dark-translucent": "#071326dd", "gold-dark": "#241b10e8", "high-contrast": "#000000e8"}.get(str(caption_style.get("background", "dark-translucent")), "#071326dd")
+    caption_font = "DejaVu Sans" if caption_style.get("font") == "DejaVu Sans" else "Arial"
+    caption_position = str(caption_style.get("position", "lower-third"))
+    panel_bottom = "24%" if caption_position == "center-lower" else "11%"
+    caption_shadow = "0 2px 5px #000, 0 0 2px #000" if caption_style.get("outline", True) else "none"
     motion = str(preset.get("motion", "cinematic"))
     motion_start = {"slow-zoom": "scale:0.88,rotation:-4,x:45", "punchy": "scale:0.52,rotation:-14,x:130", "cinematic": "scale:0.72,rotation:-10,x:90"}.get(motion, "scale:0.72,rotation:-10,x:90")
     motion_end = {"slow-zoom": "scale:1.12,rotation:2,x:-20", "punchy": "scale:1.18,rotation:8,x:-40", "cinematic": "scale:1.08,rotation:8,x:-25"}.get(motion, "scale:1.08,rotation:8,x:-25")
@@ -240,12 +244,12 @@ def _scene_html(scene: dict, index: int, seconds: float, preset: dict, gsap: str
     motion = preset.get("motion", "cinematic")
     html_doc = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <style>
-*{{box-sizing:border-box}} html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#070d1c;color:#fff;font-family:Arial,sans-serif}}
+*{{box-sizing:border-box}} html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#070d1c;color:#fff;font-family:{caption_font},sans-serif}}
 #frame{{position:relative;width:100vw;height:100vh;overflow:hidden;background:radial-gradient(circle at 72% 22%,#355b86,#14243c 48%,#070d1c)}}
 #orb{{position:absolute;width:54vw;height:54vw;max-height:75vh;max-width:75vh;border-radius:50%;right:-8%;top:4%;background:radial-gradient(circle at 32% 28%,#e7c58d,#9b6d55 42%,#253c60 72%);filter:drop-shadow(0 24px 40px #0008)}}
-#panel{{position:absolute;left:7%;right:7%;bottom:11%;padding:4.5% 5%;border:1px solid #ffffff40;border-radius:26px;background:linear-gradient(120deg,{caption_background},#142e4cbb);backdrop-filter:blur(8px)}}
+#panel{{position:absolute;left:7%;right:7%;bottom:{panel_bottom};padding:4.5% 5%;border:1px solid #ffffff40;border-radius:26px;background:linear-gradient(120deg,{caption_background},#142e4cbb);backdrop-filter:blur(8px)}}
 #title{{font-size:clamp(28px,5vw,76px);font-weight:800;line-height:1.05;margin-bottom:18px;text-shadow:0 4px 24px #0009}}
-#caption{{font-size:clamp(18px,2.4vw,{caption_size}px);line-height:1.28;color:#f5e8d0}}
+#caption{{font-size:clamp(18px,2.4vw,{caption_size}px);line-height:1.28;color:#f5e8d0;text-shadow:{caption_shadow}}}
 #brand{{position:absolute;top:4%;left:5%;font-size:clamp(14px,1.5vw,24px);letter-spacing:.16em;color:#d8eaff;font-weight:700}}
 #frame[data-layout="devotional-vertical"] #panel{{border-color:#d8ad63;background:linear-gradient(120deg,#241b10e8,#49351fdd)}}
 #frame[data-layout="fact-reel"] #title{{text-transform:uppercase;letter-spacing:.025em}}
