@@ -20,6 +20,7 @@ class OpenPipelinePresetTests(unittest.TestCase):
             )
             html = path.read_text(encoding="utf-8")
             self.assertIn('data-composition-id="prince-scene-01"', html)
+            self.assertIn('data-start="0"', html)
             self.assertIn('data-duration="6.000"', html)
             self.assertIn("background:linear-gradient(120deg,#241b10e8", html)
             self.assertIn("sine.inOut", html)
