@@ -1,0 +1,4 @@
+# Optional local open-source voice/caption pipeline (pinned; CPU-only)
+piper-tts==1.9.2
+auto-editor==31.13.0
+faster-whisper==1.1.1
