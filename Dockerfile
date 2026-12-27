@@ -20,9 +20,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl xz-utils ffmpeg fonts-dejavu-core espeak-ng libass9 \
-    libnss3 libatk1.0-0 libatk-bridge2.0-0 libx11-xcb1 libxcb1 libxcomposite1 \
-    libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libgtk-3-0 libasound2 \
-    libpangocairo-1.0-0 libcups2 libdrm2 libxshmfence1 libglib2.0-0 \
+    libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libx11-xcb1 libxcb1 libxcomposite1 \
+    libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libgtk-3-0t64 libasound2t64 \
+    libpangocairo-1.0-0 libcups2t64 libdrm2 libxshmfence1 libglib2.0-0t64 \
     && rm -rf /var/lib/apt/lists/*
 
 # Pin Node to a known Hyperframes-compatible release (>=22.19).
