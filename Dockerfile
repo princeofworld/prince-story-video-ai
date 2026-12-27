@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim-trixie
 
 ARG NODE_VERSION=22.19.0
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,7 +12,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     WHISPER_CPU_THREADS=2 \
     OMP_NUM_THREADS=2 \
     CT2_USE_EXPERIMENTAL_PACKED_GEMM=0 \
-    VIDEO_PIPELINE=opensource
+    VIDEO_PIPELINE=opensource \
+    HYPERFRAMES_CACHE_DIR=/data/.cache/hyperframes \
+    PRODUCER_LOW_MEMORY_MODE=1 \
+    HYPERFRAMES_NO_TELEMETRY=1 \
+    HYPERFRAMES_NO_UPDATE_CHECK=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl xz-utils ffmpeg fonts-dejavu-core espeak-ng libass9 \
