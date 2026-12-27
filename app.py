@@ -12,7 +12,18 @@ import spaces
 @spaces.GPU(duration=1)
 def _zerogpu_startup_compatibility_probe():
     return True
-from app.pipeline import WORK, generate_video, video_engine_status
+from app.pipeline import WORK, generate_video as legacy_generate_video, video_engine_status, split_story
+from app.open_pipeline import render_open_pipeline
+
+
+def generate_video(job_id, story, style, ratio, duration, update, pipeline_preset="Legacy Renderer"):
+    # New presets route through Piper -> Auto-Editor -> Whisper -> Hyperframes.
+    # Selecting Legacy Renderer preserves the existing mesh/AI-provider pipeline.
+    enabled = os.getenv("VIDEO_PIPELINE", "opensource").strip().lower() != "legacy"
+    if enabled and pipeline_preset != "Legacy Renderer":
+        scenes = split_story(story, style)
+        return render_open_pipeline(job_id, story, scenes, ratio, duration, update, pipeline_preset)
+    return legacy_generate_video(job_id, story, style, ratio, duration, update)
 from app.auth import create_account, login
 from app.wallet import register_new_user, reserve_video, refund_video, wallet_summary, referral_count
 from app.ad_rewards import WITHDRAWAL_MILESTONE_COINS
@@ -126,7 +137,7 @@ def cleanup():
     with closing(sqlite3.connect(DB,timeout=10)) as db:
         db.execute("DELETE FROM daily_usage WHERE day < ?",(datetime.now(timezone.utc).date().isoformat(),)); db.commit()
 
-def create_video(story, style, ratio, auth_token, request: gr.Request):
+def create_video(story, style, ratio, pipeline_preset, auth_token, request: gr.Request):
     global ACTIVE
     story = (story or "").strip()
     email = session_email(auth_token, request)
@@ -165,7 +176,7 @@ def create_video(story, style, ratio, auth_token, request: gr.Request):
     def worker():
         global ACTIVE
         try:
-            generated = generate_video(job, story, style, ratio, 40, update)
+            generated = generate_video(job, story, style, ratio, 40, update, pipeline_preset)
             if not isinstance(generated, dict) or generated.get("status") != "completed":
                 raise RuntimeError((generated or {}).get("error", "Video pipeline did not complete."))
             outputs = generated.get("outputs", {})
@@ -567,6 +578,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
                 story = gr.Textbox(label="Your story or prompt", lines=9, max_length=12000,
                                    placeholder="A young explorer discovers a hidden city beneath the desert…", elem_id="story-prompt")
                 style = gr.Dropdown(["Cinematic", "Realistic", "Anime", "3D"], value="Cinematic", label="Visual style")
+                pipeline_preset = gr.Dropdown(["Story Mode", "Bhakti Status", "Fact Reel", "Legacy Renderer"], value="Story Mode", label="Animation preset / renderer")
                 ratio = gr.Radio(["Both (16:9 + 9:16)", "9:16", "16:9"], value="Both (16:9 + 9:16)", label="Aspect ratio")
                 go = gr.Button("✦ Generate my Hindi story video (maximum 40 seconds)", variant="primary", elem_id="primary-generate")
                 status = gr.Markdown("Your authenticated workspace is ready. Enter a story to begin.")
@@ -593,7 +605,7 @@ with gr.Blocks(title="Prince Story Video AI") as demo:
     )
     logout_button.click(do_logout, [auth_token],
         [auth_token, auth_panel, account_panel, auth_status, admin_entry, admin_panel, admin_status, workspace_panel])
-    go.click(create_video, [story, style, ratio, auth_token], [status, video, vertical_video, engine_mode, live],
+    go.click(create_video, [story, style, ratio, pipeline_preset, auth_token], [status, video, vertical_video, engine_mode, live],
              concurrency_limit=MAX_ACTIVE).then(refresh_wallet, [auth_token], [wallet_info])
     admin_unlock_button.click(admin_unlock, [admin_passkey, auth_token],
                               [admin_status, admin_panel, admin_wallet_view], queue=False)
