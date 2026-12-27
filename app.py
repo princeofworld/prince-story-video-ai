@@ -22,7 +22,10 @@ def generate_video(job_id, story, style, ratio, duration, update, pipeline_prese
     enabled = os.getenv("VIDEO_PIPELINE", "opensource").strip().lower() != "legacy"
     if enabled and pipeline_preset != "Legacy Renderer":
         scenes = split_story(story, style)
-        return render_open_pipeline(job_id, story, scenes, ratio, duration, update, pipeline_preset)
+        def open_pipeline_update(**payload):
+            payload.setdefault("engine_mode", "🟢 Open-source CPU pipeline · Piper + Auto-Editor + Whisper + Hyperframes")
+            update(**payload)
+        return render_open_pipeline(job_id, story, scenes, ratio, duration, open_pipeline_update, pipeline_preset)
     return legacy_generate_video(job_id, story, style, ratio, duration, update)
 from app.auth import create_account, login
 from app.wallet import register_new_user, reserve_video, refund_video, wallet_summary, referral_count
