@@ -150,7 +150,7 @@ The new preset-driven pipeline is selected in the generator by default. It is ad
 
 ### Stages
 
-1. **Voiceover:** Piper TTS (piper-tts==1.9.2, OHF-Voice/piper1-gpl) writes voice.wav. The default voice is hi_IN-pratham-medium; the first generation downloads the model into PRINCE_MODEL_DIR (default /data/models). Override with PIPER_VOICE.
+1. **Voiceover:** Piper TTS (piper-tts==1.9.2, OHF-Voice/piper1-gpl) writes voice.wav. The default voice is hi_IN-rohan-medium; the first generation downloads the model into PRINCE_MODEL_DIR (default /data/models). Override with PIPER_VOICE.
 2. **Silence trimming:** Auto-Editor (auto-editor==31.13.0) attempts conservative audio silence removal and writes voice_clean.wav. If the executable or export is unavailable, the original WAV is retained and the pipeline reports that fallback in pipeline-manifest.json.
 3. **Captions:** faster-whisper (1.2.1) runs on CPU with int8 quantization and the tiny model by default. It writes captions.srt and word-level words.json. Models are downloaded on first use into PRINCE_MODEL_DIR. PyAV is pinned to 18.0.0 because of the upstream decoder compatibility note for faster-whisper 1.2.1.
 4. **Animation:** Hyperframes (0.10.75, Apache-2.0) + GSAP (3.14.2) renders each HTML/CSS/GSAP scene to an MP4. Hyperframes' pinned Chrome Headless Shell is provisioned on first use and cached in HYPERFRAMES_CACHE_DIR. No second animation renderer is used by the new path.
@@ -172,7 +172,7 @@ The Docker image pins Node.js 22.19.0, Python 3.12 on Debian Trixie, Hyperframes
 Important variables:
 
 - VIDEO_PIPELINE=opensource (default in Docker); set to legacy to disable the new route globally.
-- PIPER_VOICE=hi_IN-pratham-medium, PRINCE_MODEL_DIR=/data/models
+- PIPER_VOICE=hi_IN-rohan-medium, PRINCE_MODEL_DIR=/data/models
 - WHISPER_MODEL=tiny, WHISPER_CPU_THREADS=2
 - HYPERFRAMES_CACHE_DIR=/data/.cache/hyperframes, PRODUCER_LOW_MEMORY_MODE=1
 - CAPTIONS_MODE=burn|soft, PRINCE_BGM_PATH=/path/to/track.mp3
@@ -183,7 +183,7 @@ No Gemini or FreeModel key is required by this pipeline. Existing GEMINI_API_KEY
 
 Attach the Space's existing Persistent Storage at /data; do not replace users.json, users.sqlite3, or users.db. The pipeline stores downloaded voice/model/browser caches under /data and generated job files under OUTPUT_DIR. If /data is not mounted, caches are ephemeral and will need to be downloaded again after a rebuild.
 
-License note: Piper's engine is GPL-3.0-or-later; individual voice models have their own model/data licenses and must be checked before redistribution or commercial use. Hyperframes is Apache-2.0; GSAP and the other dependencies retain their own licenses. This project does not bundle a third-party BGM track.
+License note: Piper's engine is GPL-3.0-or-later. The default Hindi Rohan voice uses the IIT Madras IndicTTS custom license; keep its copyright notice and review the current model card and redistribution/downstream-recipient conditions before commercial distribution. Other Piper voices can be non-commercial (Pratham/Priyamvada are CC BY-NC-SA), so changing PIPER_VOICE requires checking that voice's MODEL_CARD. Hyperframes is Apache-2.0; GSAP and the other dependencies retain their own licenses. This project does not bundle a third-party BGM track.
 
 ### GitHub validation
 
