@@ -23,7 +23,7 @@ jobs:
           test -f requirements.txt
           test -f packages.txt
       - name: Push main to Hugging Face
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
