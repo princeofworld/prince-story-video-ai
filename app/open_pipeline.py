@@ -148,7 +148,7 @@ def _scene_html(scene: dict, index: int, seconds: float, preset: dict, gsap: str
     motion_start = {"slow-zoom": "scale:0.88,rotation:-4,x:45", "punchy": "scale:0.52,rotation:-14,x:130", "cinematic": "scale:0.72,rotation:-10,x:90"}.get(motion, "scale:0.72,rotation:-10,x:90")
     motion_end = {"slow-zoom": "scale:1.12,rotation:2,x:-20", "punchy": "scale:1.18,rotation:8,x:-40", "cinematic": "scale:1.08,rotation:8,x:-25"}.get(motion, "scale:1.08,rotation:8,x:-25")
     ease = "back.out(1.4)" if motion == "punchy" else ("sine.inOut" if motion == "slow-zoom" else "power2.inOut")
-    width, height = (720, 1280) if "vertical" in layout else (1280, 720)
+    width, height = (1280, 720)  # output ratio is selected separately; presets only alter layout styling
     title = str(scene.get("title") or f"Scene {index}").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     narration = str(scene.get("narration") or scene.get("action") or scene.get("prompt") or "")
     caption = narration[:180].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -162,6 +162,8 @@ def _scene_html(scene: dict, index: int, seconds: float, preset: dict, gsap: str
 #title{{font-size:clamp(28px,5vw,76px);font-weight:800;line-height:1.05;margin-bottom:18px;text-shadow:0 4px 24px #0009}}
 #caption{{font-size:clamp(18px,2.4vw,{caption_size}px);line-height:1.28;color:#f5e8d0}}
 #brand{{position:absolute;top:4%;left:5%;font-size:clamp(14px,1.5vw,24px);letter-spacing:.16em;color:#d8eaff;font-weight:700}}
+#frame[data-layout="devotional-vertical"] #panel{{border-color:#d8ad63;background:linear-gradient(120deg,#241b10e8,#49351fdd)}}
+#frame[data-layout="fact-reel"] #title{{text-transform:uppercase;letter-spacing:.025em}}
 </style></head><body><div id="frame" data-composition-id="{scene_id}" data-duration="{seconds:.3f}" data-width="{width}" data-height="{height}" data-layout="{layout}">
 <div id="orb"></div><div id="brand">PRINCE · @princeurfsmart</div>
 <div id="panel"><div id="title">{title}</div><div id="caption">{caption}</div></div></div>
@@ -226,7 +228,9 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
         concat.write_text("".join(f"file '{p.name}'\n" for p in scene_clips), encoding="utf-8")
         silent = work / "scenes-joined.mp4"
         _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
-              "-t", str(duration), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
+              "-t", str(duration), "-vf",
+              "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p",
+              "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24",
               "-pix_fmt", "yuv420p", str(silent)], timeout=900)
 
         notify(stage="Final assembly", progress=82, message="Muxing voice, optional BGM and captions…")
