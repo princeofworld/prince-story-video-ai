@@ -17,7 +17,7 @@ jobs:
       - name: Validate Gradio app
         run: |
           python -m py_compile app.py app/__init__.py app/database.py app/auth.py app/wallet.py app/ad_rewards.py app/admin_wallet.py app/pipeline.py app/open_pipeline.py app/matrix3d_backend.py matrix3d_worker.py colab_worker.py
-          python -m unittest tests.test_open_pipeline_presets
+          python -m unittest discover -s tests -p 'test_open_pipeline_presets.py'
           npm install --no-audit --no-fund
           npx hyperframes --version
           test -f requirements.txt
