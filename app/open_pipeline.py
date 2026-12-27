@@ -57,7 +57,7 @@ def _load_piper_voice():
         _run(["python", "-m", "piper_tts.download_voices", "--data-dir", str(PIPER_DIR), voice_name], timeout=600)
     if not model.exists() or not config.exists():
         raise RuntimeError(f"Piper voice '{voice_name}' was not downloaded. Set PIPER_VOICE to a supported voice.")
-    card = PIPER_DIR / "MODEL_CARD"
+    card = PIPER_DIR / f"{voice_name}.MODEL_CARD"
     if not card.exists():
         try:
             from urllib.request import urlopen
@@ -355,13 +355,14 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
             vertical = final_dir / "final-9x16.mp4"
             _run(["ffmpeg", "-y", "-i", str(output), "-vf",
                   "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=24,format=yuv420p",
+                  "-map", "0:v:0", "-map", "0:a:0", "-map", "0:s?",
                   "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac",
-                  "-b:a", "128k", "-movflags", "+faststart", str(vertical)], timeout=600)
+                  "-c:s", "mov_text", "-b:a", "128k", "-movflags", "+faststart", str(vertical)], timeout=600)
         if not burn:
             # Sidecar SRT is retained for players that support soft subtitles.
             pass
         (final_dir / "pipeline-manifest.json").write_text(json.dumps({
-            "renderer": "Hyperframes + GSAP", "voiceover": voice_engine, "voice_model": os.getenv("PIPER_VOICE", "hi_IN-rohan-medium"), "voice_model_card": str(PIPER_DIR / "MODEL_CARD") if (PIPER_DIR / "MODEL_CARD").is_file() else None, "voice_license_notice": "Review the downloaded MODEL_CARD; the default hi_IN-rohan-medium voice uses the IIT Madras IndicTTS license and has redistribution conditions.", "silence_trim": trim_engine,
+            "renderer": "Hyperframes + GSAP", "voiceover": voice_engine, "voice_model": os.getenv("PIPER_VOICE", "hi_IN-rohan-medium"), "voice_model_card": str(PIPER_DIR / (os.getenv("PIPER_VOICE", "hi_IN-rohan-medium") + ".MODEL_CARD")) if (PIPER_DIR / (os.getenv("PIPER_VOICE", "hi_IN-rohan-medium") + ".MODEL_CARD")).is_file() else None, "voice_license_notice": "Review the downloaded MODEL_CARD; the default hi_IN-rohan-medium voice uses the IIT Madras IndicTTS license and has redistribution conditions.", "silence_trim": trim_engine,
             "transcription": whisper_engine, "preset": preset_name, "captions": str(srt),
             "word_timestamps": str(words_json), "duration_seconds": duration,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
