@@ -1,0 +1,17 @@
+Piper Hindi voice notice
+
+Default model: hi_IN-rohan-medium
+Source: https://huggingface.co/rhasspy/piper-voices/tree/main/hi/hi_IN/rohan/medium
+Model card: MODEL_CARD from the upstream voice directory above.
+Dataset: IIT Madras Indic TTS, Hindi Mono Male.
+License: IIT Madras IndicTTS custom license:
+https://www.iitm.ac.in/donlab/indictts/downloads/license.pdf
+
+The voice model is not covered by the Piper engine's GPL license alone.
+The IIT Madras terms require the applicable copyright notice to be retained
+and impose restrictions on redistribution of the training data/model and on
+downstream recipients. Review the current upstream license and model card
+before commercial distribution or sublicensing. This notice is not legal advice.
+
+The generated pipeline attempts to retain the upstream MODEL_CARD alongside
+the downloaded ONNX model in the persistent Piper model directory.

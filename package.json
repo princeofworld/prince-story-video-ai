@@ -1,0 +1,11 @@
+{
+  "name": "prince-story-video-ai-renderer",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Pinned local Hyperframes and GSAP renderer dependencies",
+  "dependencies": {
+    "gsap": "3.14.2",
+    "hyperframes": "0.10.75"
+  }
+}
