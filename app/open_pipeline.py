@@ -15,7 +15,7 @@ import wave
 from pathlib import Path
 from typing import Callable
 
-from app.pipeline import WORK, run
+from app.pipeline import WORK, run, make_narration
 
 PRESETS_DIR = Path(__file__).resolve().parent.parent / "presets"
 MODEL_ROOT = Path(os.getenv("PRINCE_MODEL_DIR", "/data/models" if Path("/data").exists() else str(WORK / "models")))
@@ -48,18 +48,15 @@ def load_preset(name: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _synthesize_piper(text: str, target: Path) -> str:
+def _load_piper_voice():
     voice_name = os.getenv("PIPER_VOICE", "hi_IN-rohan-medium")
     PIPER_DIR.mkdir(parents=True, exist_ok=True)
     model = PIPER_DIR / f"{voice_name}.onnx"
     config = PIPER_DIR / f"{voice_name}.onnx.json"
     if not model.exists() or not config.exists():
-        if not _which("python"):
-            raise RuntimeError("Python is unavailable; cannot download the Piper voice model.")
         _run(["python", "-m", "piper_tts.download_voices", "--data-dir", str(PIPER_DIR), voice_name], timeout=600)
-    if not model.exists():
+    if not model.exists() or not config.exists():
         raise RuntimeError(f"Piper voice '{voice_name}' was not downloaded. Set PIPER_VOICE to a supported voice.")
-    # Retain the upstream voice MODEL_CARD beside the model when network access permits.
     card = PIPER_DIR / "MODEL_CARD"
     if not card.exists():
         try:
@@ -76,11 +73,82 @@ def _synthesize_piper(text: str, target: Path) -> str:
         from piper_tts import PiperVoice
     except Exception as exc:
         raise RuntimeError("Piper is not installed. Check the pinned piper-tts dependency.") from exc
-    voice = PiperVoice.load(str(model))
+    return PiperVoice.load(str(model)), voice_name
+
+
+def _synthesize_piper(text: str, target: Path) -> str:
+    voice, voice_name = _load_piper_voice()
     with wave.open(str(target), "wb") as wav_file:
         voice.synthesize_wav(text, wav_file)
     return f"Piper TTS ({voice_name})"
 
+
+def _synthesize_story_audio(scenes: list[dict], story: str, work: Path) -> str:
+    """Interleave Piper narration and the app's existing speaker-locked dialogue."""
+    piper_voice, voice_name = _load_piper_voice()
+    chunks: list[Path] = []
+    speaker_voice: dict[str, str] = {}
+    has_dialogue = False
+    scene_count = max(1, len(scenes))
+
+    for index, scene in enumerate(scenes, 1):
+        narration = str(scene.get("narration") or "").strip()
+        if narration:
+            piper_chunk = work / f"piper-scene-{index:02d}.wav"
+            with wave.open(str(piper_chunk), "wb") as wav_file:
+                piper_voice.synthesize_wav(narration, wav_file)
+            chunks.append(piper_chunk)
+
+        raw_dialogue = scene.get("dialogue", [])
+        if not isinstance(raw_dialogue, list):
+            continue
+        dialogue_lines = []
+        for raw_line in raw_dialogue:
+            if not isinstance(raw_line, dict) or not str(raw_line.get("text", "")).strip():
+                continue
+            line = dict(raw_line)
+            speaker_id = str(line.get("speaker_id", line.get("speaker", "Character"))).strip() or "Character"
+            requested = str(line.get("voice", "")).lower()
+            if speaker_id not in speaker_voice:
+                if requested in {"male", "female"}:
+                    speaker_voice[speaker_id] = requested
+                else:
+                    speaker_voice[speaker_id] = "female" if len(speaker_voice) % 2 == 0 else "male"
+            line["voice"] = speaker_voice[speaker_id]
+            dialogue_lines.append(line)
+
+        if dialogue_lines:
+            has_dialogue = True
+            dialogue_dir = work / f"dialogue-scene-{index:02d}"
+            dialogue_dir.mkdir(parents=True, exist_ok=True)
+            dialogue_audio, _unused_srt = make_narration(
+                [{"narration": "", "dialogue": dialogue_lines}],
+                dialogue_dir,
+                40.0 / scene_count,
+            )
+            if dialogue_audio and dialogue_audio.is_file() and dialogue_audio.stat().st_size:
+                chunks.append(dialogue_audio)
+
+    if not any(p.name.startswith("piper-scene-") for p in chunks):
+        fallback = work / "piper-story-fallback.wav"
+        with wave.open(str(fallback), "wb") as wav_file:
+            piper_voice.synthesize_wav(story[:12000], wav_file)
+        chunks.insert(0, fallback)
+
+    normalized: list[Path] = []
+    for index, chunk in enumerate(chunks, 1):
+        target = work / f"audio-chunk-{index:03d}.wav"
+        _run(["ffmpeg", "-y", "-i", str(chunk.resolve()), "-ar", "24000", "-ac", "1",
+              "-c:a", "pcm_s16le", str(target.resolve())], timeout=180)
+        normalized.append(target)
+
+    concat = work / "voice-concat.txt"
+    concat.write_text("".join(f"file '{p.name}'\n" for p in normalized), encoding="utf-8")
+    voice_output = work / "voice.wav"
+    _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
+          "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(voice_output.resolve())],
+         timeout=600, cwd=work)
+    return f"Piper TTS ({voice_name}) + speaker-locked dialogue" if has_dialogue else f"Piper TTS ({voice_name})"
 
 def _trim_silence(source: Path, target: Path) -> str:
     auto_editor = _which("auto-editor")
@@ -206,9 +274,9 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
     notify = update or (lambda **_: None)
     try:
         notify(stage="Voiceover", progress=12, message="Generating offline Piper narration…")
-        narration = " ".join(str(s.get("narration") or s.get("action") or "") for s in scenes).strip() or story
+        narration = " ".join(str(s.get("narration") or "") for s in scenes).strip() or story
         voice = work / "voice.wav"
-        voice_engine = _synthesize_piper(narration[:12000], voice)
+        voice_engine = _synthesize_story_audio(scenes, story, work)
         clean = work / "voice_clean.wav"
         trim_engine = _trim_silence(voice, clean)
 
