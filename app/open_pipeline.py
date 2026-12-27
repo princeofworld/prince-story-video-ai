@@ -177,7 +177,7 @@ def _scene_html(scene: dict, index: int, seconds: float, preset: dict, gsap: str
 #brand{{position:absolute;top:4%;left:5%;font-size:clamp(14px,1.5vw,24px);letter-spacing:.16em;color:#d8eaff;font-weight:700}}
 #frame[data-layout="devotional-vertical"] #panel{{border-color:#d8ad63;background:linear-gradient(120deg,#241b10e8,#49351fdd)}}
 #frame[data-layout="fact-reel"] #title{{text-transform:uppercase;letter-spacing:.025em}}
-</style></head><body><div id="frame" data-composition-id="{scene_id}" data-duration="{seconds:.3f}" data-width="{width}" data-height="{height}" data-layout="{layout}">
+</style></head><body><div id="frame" data-composition-id="{scene_id}" data-start="0" data-duration="{seconds:.3f}" data-width="{width}" data-height="{height}" data-layout="{layout}">
 <div id="orb"></div><div id="brand">PRINCE · @princeurfsmart</div>
 <div id="panel"><div id="title">{title}</div><div id="caption">{caption}</div></div></div>
 <script>{gsap}</script><script>
@@ -263,11 +263,12 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
                     "-map", "[aout]"]
         else:
             cmd += ["-map", "1:a:0"]
+        scale_filter = "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p"
         if burn:
             escaped = str(srt.resolve()).replace("\\\\", "\\\\\\\\").replace(":", "\\\\:")
-            cmd += ["-vf", f"subtitles='{escaped}'"]
+            cmd += ["-vf", f"subtitles='{escaped}',{scale_filter}"]
         else:
-            cmd += ["-map", f"{subtitle_index}:0", "-c:s", "mov_text"]
+            cmd += ["-vf", scale_filter, "-map", f"{subtitle_index}:0", "-c:s", "mov_text"]
         cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output)]
         _run(cmd, timeout=900)
@@ -276,7 +277,7 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
         if both or ratio == "9:16":
             vertical = final_dir / "final-9x16.mp4"
             _run(["ffmpeg", "-y", "-i", str(output), "-vf",
-                  "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24,format=yuv420p",
+                  "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=24,format=yuv420p",
                   "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac",
                   "-b:a", "128k", "-movflags", "+faststart", str(vertical)], timeout=600)
         if not burn:
