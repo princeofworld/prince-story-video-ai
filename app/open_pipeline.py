@@ -49,7 +49,7 @@ def load_preset(name: str) -> dict:
 
 
 def _synthesize_piper(text: str, target: Path) -> str:
-    voice_name = os.getenv("PIPER_VOICE", "hi_IN-pratham-medium")
+    voice_name = os.getenv("PIPER_VOICE", "hi_IN-rohan-medium")
     PIPER_DIR.mkdir(parents=True, exist_ok=True)
     model = PIPER_DIR / f"{voice_name}.onnx"
     config = PIPER_DIR / f"{voice_name}.onnx.json"
@@ -59,6 +59,19 @@ def _synthesize_piper(text: str, target: Path) -> str:
         _run(["python", "-m", "piper_tts.download_voices", "--data-dir", str(PIPER_DIR), voice_name], timeout=600)
     if not model.exists():
         raise RuntimeError(f"Piper voice '{voice_name}' was not downloaded. Set PIPER_VOICE to a supported voice.")
+    # Retain the upstream voice MODEL_CARD beside the model when network access permits.
+    card = PIPER_DIR / "MODEL_CARD"
+    if not card.exists():
+        try:
+            from urllib.request import urlopen
+            parts = voice_name.split("-")
+            language, speaker, quality = parts[0], parts[1], parts[2]
+            family = language.split("_")[0]
+            card_url = f"https://huggingface.co/rhasspy/piper-voices/resolve/main/{family}/{language}/{speaker}/{quality}/MODEL_CARD"
+            with urlopen(card_url, timeout=20) as response:
+                card.write_bytes(response.read())
+        except Exception:
+            pass
     try:
         from piper_tts import PiperVoice
     except Exception as exc:
@@ -270,7 +283,7 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
             # Sidecar SRT is retained for players that support soft subtitles.
             pass
         (final_dir / "pipeline-manifest.json").write_text(json.dumps({
-            "renderer": "Hyperframes + GSAP", "voiceover": voice_engine, "silence_trim": trim_engine,
+            "renderer": "Hyperframes + GSAP", "voiceover": voice_engine, "voice_license_notice": "hi_IN-rohan-medium uses the IIT Madras IndicTTS license; retain its copyright notice and review redistribution restrictions.", "silence_trim": trim_engine,
             "transcription": whisper_engine, "preset": preset_name, "captions": str(srt),
             "word_timestamps": str(words_json), "duration_seconds": duration,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
