@@ -145,7 +145,7 @@ def _synthesize_story_audio(scenes: list[dict], story: str, work: Path) -> str:
     concat = work / "voice-concat.txt"
     concat.write_text("".join(f"file '{p.name}'\n" for p in normalized), encoding="utf-8")
     voice_output = work / "voice.wav"
-    _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
+    _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat.name,
           "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(voice_output.resolve())],
          timeout=600, cwd=work)
     return f"Piper TTS ({voice_name}) + speaker-locked dialogue" if has_dialogue else f"Piper TTS ({voice_name})"
@@ -273,7 +273,7 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
     work.mkdir(parents=True, exist_ok=True)
     notify = update or (lambda **_: None)
     try:
-        notify(stage="Voiceover", progress=12, message="Generating offline Piper narration…")
+        notify(stage="Voiceover", progress=12, message="Generating Piper narration and speaker-locked dialogue…")
         narration = " ".join(str(s.get("narration") or "") for s in scenes).strip() or story
         voice = work / "voice.wav"
         voice_engine = _synthesize_story_audio(scenes, story, work)
@@ -281,7 +281,12 @@ def render_open_pipeline(job_id: str, story: str, scenes: list[dict], ratio: str
         trim_engine = _trim_silence(voice, clean)
 
         notify(stage="Captions", progress=28, message="Transcribing narration and building SRT + word timestamps…")
-        srt, words_json, whisper_engine = _transcribe(clean, work, narration)
+        fallback_speech = [narration]
+        for scene in scenes:
+            for line in scene.get("dialogue", []) if isinstance(scene.get("dialogue", []), list) else []:
+                if isinstance(line, dict) and str(line.get("text", "")).strip():
+                    fallback_speech.append(str(line["text"]).strip())
+        srt, words_json, whisper_engine = _transcribe(clean, work, " ".join(fallback_speech).strip())
 
         notify(stage="Hyperframes", progress=42, message="Rendering animated scene MP4s with HTML/CSS + GSAP…")
         gsap = _gsap_source()
